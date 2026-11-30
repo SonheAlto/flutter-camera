@@ -867,6 +867,22 @@ void main() {
               width: 3840,
               height: 2160,
             );
+          // Hauseful patch: the 4:3 presets.
+          case ResolutionPreset.high4x3:
+            expectedBoundSize = CameraSize.pigeon_detached(
+              width: 1280,
+              height: 960,
+            );
+          case ResolutionPreset.veryHigh4x3:
+            expectedBoundSize = CameraSize.pigeon_detached(
+              width: 1920,
+              height: 1440,
+            );
+          case ResolutionPreset.ultraHigh4x3:
+            expectedBoundSize = CameraSize.pigeon_detached(
+              width: 3264,
+              height: 2448,
+            );
           case ResolutionPreset.max:
             continue;
         }
@@ -912,11 +928,15 @@ void main() {
       }
 
       // Test max case.
-      await camera.createCamera(
+      // Hauseful patch: ImageAnalysis is created by initializeCamera, and max
+      // is no longer the last preset (the 4:3 presets follow it), so the max
+      // camera is initialized here too.
+      final int maxFlutterSurfaceTextureId = await camera.createCamera(
         testCameraDescription,
         ResolutionPreset.max,
         enableAudio: true,
       );
+      await camera.initializeCamera(maxFlutterSurfaceTextureId);
 
       expect(
         camera.preview!.resolutionSelector!.resolutionStrategy,
@@ -1020,6 +1040,22 @@ void main() {
             expectedPreferredResolution = CameraSize.pigeon_detached(
               width: 3840,
               height: 2160,
+            );
+          // Hauseful patch: the 4:3 presets.
+          case ResolutionPreset.high4x3:
+            expectedPreferredResolution = CameraSize.pigeon_detached(
+              width: 1280,
+              height: 960,
+            );
+          case ResolutionPreset.veryHigh4x3:
+            expectedPreferredResolution = CameraSize.pigeon_detached(
+              width: 1920,
+              height: 1440,
+            );
+          case ResolutionPreset.ultraHigh4x3:
+            expectedPreferredResolution = CameraSize.pigeon_detached(
+              width: 3264,
+              height: 2448,
             );
           case ResolutionPreset.max:
             expectedPreferredResolution = null;
@@ -1140,6 +1176,12 @@ void main() {
           case ResolutionPreset.veryHigh:
           case ResolutionPreset.ultraHigh:
             expectedAspectRatio = AspectRatio.ratio16To9;
+            expectedFallbackRule = AspectRatioStrategyFallbackRule.auto;
+          // Hauseful patch: the 4:3 presets.
+          case ResolutionPreset.high4x3:
+          case ResolutionPreset.veryHigh4x3:
+          case ResolutionPreset.ultraHigh4x3:
+            expectedAspectRatio = AspectRatio.ratio4To3;
             expectedFallbackRule = AspectRatioStrategyFallbackRule.auto;
           case ResolutionPreset.medium:
           // Medium resolution preset uses aspect ratio 3:2 which is unsupported
@@ -1503,6 +1545,14 @@ void main() {
           case ResolutionPreset.veryHigh:
             expectedVideoQuality = VideoQuality.FHD;
           case ResolutionPreset.ultraHigh:
+            expectedVideoQuality = VideoQuality.UHD;
+          // Hauseful patch: the 4:3 presets use their 16:9 counterpart's
+          // quality, with the Recorder set to 4:3.
+          case ResolutionPreset.high4x3:
+            expectedVideoQuality = VideoQuality.HD;
+          case ResolutionPreset.veryHigh4x3:
+            expectedVideoQuality = VideoQuality.FHD;
+          case ResolutionPreset.ultraHigh4x3:
             expectedVideoQuality = VideoQuality.UHD;
           case ResolutionPreset.max:
             expectedVideoQuality = VideoQuality.highest;
@@ -3792,6 +3842,220 @@ void main() {
     });
   });
 
+  // Hauseful patch: photo capture options.
+  group('photo output settings', () {
+    const testCameraDescription = CameraDescription(
+      name: 'cameraName',
+      lensDirection: CameraLensDirection.back,
+      sensorOrientation: 90,
+    );
+
+    MockProcessCameraProvider setUpCameraCreation(AndroidCameraCameraX camera) {
+      final mockProcessCameraProvider = MockProcessCameraProvider();
+      final mockCamera = MockCamera();
+      final mockCameraInfo = MockCameraInfo();
+      when(
+        mockProcessCameraProvider.bindToLifecycle(any, any),
+      ).thenAnswer((_) async => mockCamera);
+      when(mockCamera.getCameraInfo()).thenAnswer((_) async => mockCameraInfo);
+      when(
+        mockCameraInfo.getCameraState(),
+      ).thenAnswer((_) async => MockLiveCameraState());
+      camera.processCameraProvider = mockProcessCameraProvider;
+      setUpOverridesForTestingUseCaseConfiguration(mockProcessCameraProvider);
+      return mockProcessCameraProvider;
+    }
+
+    test(
+      'without maxLongSide, photos use the same resolution selector as the preview',
+      () async {
+        final camera = AndroidCameraCameraX();
+        setUpCameraCreation(camera);
+
+        for (final ResolutionPreset? preset in <ResolutionPreset?>[
+          ...ResolutionPreset.values,
+          null,
+        ]) {
+          await camera.createCamera(testCameraDescription, preset);
+
+          expect(
+            camera.imageCapture!.resolutionSelector,
+            same(camera.preview!.resolutionSelector),
+            reason: '$preset',
+          );
+        }
+      },
+    );
+
+    test(
+      'with maxLongSide, photos larger than it are bounded to it in the preset aspect ratio, falling back lower then higher',
+      () async {
+        final camera = AndroidCameraCameraX();
+        setUpCameraCreation(camera);
+        await camera.setPhotoOutputSettings(
+          PhotoOutputSettings(maxLongSide: 1400),
+        );
+
+        // Null: the preset fits, so photos keep the preview's selector.
+        final expected = <ResolutionPreset, (int, int, AspectRatio)?>{
+          ResolutionPreset.low: null,
+          ResolutionPreset.medium: null,
+          ResolutionPreset.high: null,
+          ResolutionPreset.veryHigh: (1400, 787, AspectRatio.ratio16To9),
+          ResolutionPreset.ultraHigh: (1400, 787, AspectRatio.ratio16To9),
+          ResolutionPreset.high4x3: null,
+          ResolutionPreset.veryHigh4x3: (1400, 1050, AspectRatio.ratio4To3),
+          ResolutionPreset.ultraHigh4x3: (1400, 1050, AspectRatio.ratio4To3),
+          ResolutionPreset.max: (1400, 1050, AspectRatio.ratio4To3),
+        };
+        expect(expected.keys, unorderedEquals(ResolutionPreset.values));
+
+        for (final MapEntry<ResolutionPreset, (int, int, AspectRatio)?> entry
+            in expected.entries) {
+          await camera.createCamera(testCameraDescription, entry.key);
+          final ResolutionSelector? photoSelector =
+              camera.imageCapture!.resolutionSelector;
+
+          final (int, int, AspectRatio)? bound = entry.value;
+          if (bound == null) {
+            expect(
+              photoSelector,
+              same(camera.preview!.resolutionSelector),
+              reason: '${entry.key}',
+            );
+            continue;
+          }
+
+          expect(
+            photoSelector,
+            isNot(same(camera.preview!.resolutionSelector)),
+            reason: '${entry.key}',
+          );
+          final ResolutionStrategy strategy =
+              photoSelector!.resolutionStrategy!;
+          final CameraSize? boundSize = await strategy.getBoundSize();
+          expect(boundSize?.width, bound.$1, reason: '${entry.key}');
+          expect(boundSize?.height, bound.$2, reason: '${entry.key}');
+          expect(
+            await strategy.getFallbackRule(),
+            ResolutionStrategyFallbackRule.closestLowerThenHigher,
+            reason: '${entry.key}',
+          );
+          final AspectRatioStrategy aspectRatioStrategy = await photoSelector
+              .getAspectRatioStrategy();
+          expect(
+            await aspectRatioStrategy.getPreferredAspectRatio(),
+            bound.$3,
+            reason: '${entry.key}',
+          );
+          expect(
+            await aspectRatioStrategy.getFallbackRule(),
+            AspectRatioStrategyFallbackRule.auto,
+            reason: '${entry.key}',
+          );
+        }
+      },
+    );
+
+    test(
+      'photos get the JPEG quality of the settings, 90 by default',
+      () async {
+        final camera = AndroidCameraCameraX();
+        setUpCameraCreation(camera);
+        int? capturedJpegQuality;
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+            }) {
+              capturedJpegQuality = jpegQuality;
+              return MockImageCapture();
+            };
+
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        expect(capturedJpegQuality, 90);
+
+        await camera.setPhotoOutputSettings(
+          PhotoOutputSettings(jpegQuality: 70),
+        );
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        expect(capturedJpegQuality, 70);
+      },
+    );
+
+    test(
+      'takePictureWithMetadata binds ImageCapture and passes the metadata to the native capture',
+      () async {
+        final camera = AndroidCameraCameraX();
+        final mockProcessCameraProvider = MockProcessCameraProvider();
+        final mockCamera = MockCamera();
+        final mockCameraInfo = MockCameraInfo();
+        final mockImageCapture = MockImageCapture();
+        const testPicturePath = 'test/absolute/path/to/picture';
+
+        camera.imageCapture = mockImageCapture;
+        camera.processCameraProvider = mockProcessCameraProvider;
+        camera.cameraSelector = MockCameraSelector();
+        camera.captureOrientationLocked = true;
+
+        GenericsPigeonOverrides.observerNew =
+            <T>({required void Function(Observer<T>, T) onChanged}) {
+              return Observer<T>.detached(onChanged: onChanged);
+            };
+        PigeonOverrides.systemServicesManager_new =
+            ({
+              required void Function(SystemServicesManager, String)
+              onCameraError,
+            }) {
+              return MockSystemServicesManager();
+            };
+
+        when(
+          mockProcessCameraProvider.isBound(camera.imageCapture),
+        ).thenAnswer((_) async => false);
+        when(
+          mockProcessCameraProvider.bindToLifecycle(
+            camera.cameraSelector,
+            <UseCase>[camera.imageCapture!],
+          ),
+        ).thenAnswer((_) async => mockCamera);
+        when(
+          mockCamera.getCameraInfo(),
+        ).thenAnswer((_) async => mockCameraInfo);
+        when(
+          mockCameraInfo.getCameraState(),
+        ).thenAnswer((_) async => MockLiveCameraState());
+        when(
+          mockImageCapture.takePictureWithMetadata(
+            argThat(isA<SystemServicesManager>()),
+            -23.5,
+            -46.6,
+            -90,
+          ),
+        ).thenAnswer((_) async => testPicturePath);
+
+        final XFile imageFile = await camera.takePictureWithMetadata(
+          3,
+          PhotoCaptureMetadata(
+            rotationDegrees: -90,
+            latitude: -23.5,
+            longitude: -46.6,
+          ),
+        );
+
+        expect(imageFile.path, testPicturePath);
+        verify(
+          mockProcessCameraProvider.bindToLifecycle(
+            camera.cameraSelector,
+            <UseCase>[camera.imageCapture!],
+          ),
+        );
+      },
+    );
+  });
+
   test(
     'takePicture binds ImageCapture to lifecycle and makes call to take a picture',
     () async {
@@ -4377,19 +4641,8 @@ void main() {
               .cameraCharacteristics_controlAvailableVideoStabilizationModes =
           MockCameraCharacteristicsKey();
 
-      expect(
-        () => camera.setVideoStabilizationMode(
-          cameraId,
-          VideoStabilizationMode.level2,
-        ),
-        throwsA(
-          isA<ArgumentError>().having(
-            (ArgumentError e) => e.name,
-            'name',
-            'mode',
-          ),
-        ),
-      );
+      // Hauseful patch: level2 maps to Camera2's preview stabilization, so
+      // only level3 is left unmapped.
       expect(
         () => camera.setVideoStabilizationMode(
           cameraId,
@@ -4458,9 +4711,11 @@ void main() {
 
     expect(
       modes,
+      // Hauseful patch: level2 is Camera2's preview stabilization (mode 2).
       orderedEquals(<VideoStabilizationMode>[
         VideoStabilizationMode.off,
         VideoStabilizationMode.level1,
+        VideoStabilizationMode.level2,
       ]),
     );
   });

@@ -14,6 +14,7 @@ import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.exifinterface.media.ExifInterface;
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import kotlin.Result;
 import kotlin.Unit;
@@ -148,24 +149,28 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
             .build();
 
     final File file = temporaryCaptureFile;
+    // The executor runs this capture's callback only, and is shut down by it,
+    // so a burst of photos doesn't leave a thread behind per photo.
+    final ExecutorService executor = Executors.newSingleThreadExecutor();
     final ImageCapture.OnImageSavedCallback onImageSavedCallback =
         new ImageCapture.OnImageSavedCallback() {
           @Override
           public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
+            executor.shutdown();
             addRotationToExifOrientation(file, rotationDegrees);
             ResultCompat.success(file.getAbsolutePath(), callback);
           }
 
           @Override
           public void onError(@NonNull ImageCaptureException exception) {
+            executor.shutdown();
             systemServicesManager.onCameraError(
                 getImageCaptureExceptionDescription(exception.getImageCaptureError()));
             ResultCompat.failure(exception, callback);
           }
         };
 
-    pigeonInstance.takePicture(
-        outputFileOptions, Executors.newSingleThreadExecutor(), onImageSavedCallback);
+    pigeonInstance.takePicture(outputFileOptions, executor, onImageSavedCallback);
   }
 
   /**

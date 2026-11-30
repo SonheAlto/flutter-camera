@@ -284,7 +284,7 @@ class AndroidCameraCameraX extends CameraPlatform {
 
   /// Hauseful patch: how photos are produced, set by [setPhotoOutputSettings]
   /// and applied to the cameras created after it.
-  PhotoOutputSettings _photoOutputSettings = const PhotoOutputSettings();
+  PhotoOutputSettings _photoOutputSettings = PhotoOutputSettings();
 
   /// The configured target FPS range for the camera.
   CameraIntegerRange? _targetFpsRange;
@@ -429,6 +429,7 @@ class AndroidCameraCameraX extends CameraPlatform {
     imageCapture = ImageCapture(
       resolutionSelector: _getPhotoResolutionSelector(
         mediaSettings?.resolutionPreset,
+        _presetResolutionSelector,
         _photoOutputSettings.maxLongSide,
       ),
       /* use CameraX default target rotation */ targetRotation:
@@ -1113,7 +1114,7 @@ class AndroidCameraCameraX extends CameraPlatform {
 
   /// Hauseful patch: sets how photos are produced. Applies to the cameras
   /// created after this call, since the photo size is chosen when the camera
-  /// is set up.
+  /// is set up, and to both [takePicture] and [takePictureWithMetadata].
   @override
   Future<void> setPhotoOutputSettings(PhotoOutputSettings settings) async {
     _photoOutputSettings = settings;
@@ -1705,46 +1706,61 @@ class AndroidCameraCameraX extends CameraPlatform {
 
   /// Hauseful patch: the resolution selector for photos.
   ///
-  /// The preset's own selector when its size fits [maxLongSide] (or there is
-  /// no limit); otherwise the preset's aspect ratio with its size scaled down
-  /// to [maxLongSide], falling back to the closest lower size the camera has.
-  /// Preview and video keep the preset's selector.
+  /// [presetSelector] (the preset's own selector) when the preset's size fits
+  /// [maxLongSide] or there is no limit. Otherwise the preset's aspect ratio
+  /// with its size scaled down to [maxLongSide]: the closest lower size the
+  /// camera has, or, when it has none, the closest higher one (so the camera
+  /// still opens). For [ResolutionPreset.max], whose size depends on the
+  /// camera, the bound is [maxLongSide] at the sensor's usual 4:3. Preview and
+  /// video keep the preset's selector.
   ResolutionSelector? _getPhotoResolutionSelector(
     ResolutionPreset? preset,
+    ResolutionSelector? presetSelector,
     int? maxLongSide,
   ) {
-    final ResolutionSelector? presetSelector =
-        _getResolutionSelectorFromPreset(preset);
-    final CameraSize? presetSize = switch (preset) {
-      ResolutionPreset.high => CameraSize(width: 1280, height: 720),
-      ResolutionPreset.veryHigh => CameraSize(width: 1920, height: 1080),
-      ResolutionPreset.ultraHigh => CameraSize(width: 3840, height: 2160),
-      ResolutionPreset.high4x3 => CameraSize(width: 1280, height: 960),
-      ResolutionPreset.veryHigh4x3 => CameraSize(width: 1920, height: 1440),
-      ResolutionPreset.ultraHigh4x3 => CameraSize(width: 3264, height: 2448),
-      _ => null,
-    };
-    if (maxLongSide == null ||
-        presetSize == null ||
-        presetSize.width <= maxLongSide) {
+    if (maxLongSide == null) {
       return presetSelector;
     }
+    final (int, int, AspectRatio?)? presetSize = switch (preset) {
+      ResolutionPreset.low => (320, 240, AspectRatio.ratio4To3),
+      // CameraX has no 3:2 aspect ratio, so medium keeps its default.
+      ResolutionPreset.medium => (720, 480, null),
+      ResolutionPreset.high => (1280, 720, AspectRatio.ratio16To9),
+      ResolutionPreset.veryHigh => (1920, 1080, AspectRatio.ratio16To9),
+      ResolutionPreset.ultraHigh => (3840, 2160, AspectRatio.ratio16To9),
+      ResolutionPreset.high4x3 => (1280, 960, AspectRatio.ratio4To3),
+      ResolutionPreset.veryHigh4x3 => (1920, 1440, AspectRatio.ratio4To3),
+      ResolutionPreset.ultraHigh4x3 => (3264, 2448, AspectRatio.ratio4To3),
+      ResolutionPreset.max || null => null,
+    };
 
-    final CameraSize boundSize = CameraSize(
-      width: maxLongSide,
-      height: presetSize.height * maxLongSide ~/ presetSize.width,
-    );
+    final CameraSize boundSize;
+    final AspectRatio? aspectRatio;
+    if (preset == ResolutionPreset.max) {
+      boundSize = CameraSize(width: maxLongSide, height: maxLongSide * 3 ~/ 4);
+      aspectRatio = AspectRatio.ratio4To3;
+    } else if (presetSize != null && presetSize.$1 > maxLongSide) {
+      final (int width, int height, AspectRatio? presetAspectRatio) =
+          presetSize;
+      boundSize = CameraSize(
+        width: maxLongSide,
+        height: height * maxLongSide ~/ width,
+      );
+      aspectRatio = presetAspectRatio;
+    } else {
+      return presetSelector;
+    }
     return ResolutionSelector(
       resolutionStrategy: ResolutionStrategy(
         boundSize: boundSize,
-        fallbackRule: ResolutionStrategyFallbackRule.closestLower,
+        fallbackRule: ResolutionStrategyFallbackRule.closestLowerThenHigher,
       ),
-      aspectRatioStrategy: AspectRatioStrategy(
-        preferredAspectRatio: _isFourByThreePreset(preset)
-            ? AspectRatio.ratio4To3
-            : AspectRatio.ratio16To9,
-        fallbackRule: AspectRatioStrategyFallbackRule.auto,
-      ),
+      aspectRatioStrategy: aspectRatio == null
+          ? null
+          : AspectRatioStrategy(
+              preferredAspectRatio: aspectRatio,
+              fallbackRule: AspectRatioStrategyFallbackRule.auto,
+            ),
     );
   }
 

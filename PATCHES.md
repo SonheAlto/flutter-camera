@@ -1,6 +1,6 @@
 # What this fork changes
 
-Everything in this repository is the official Flutter `camera` plugin code, unchanged, except for the changes listed here. This is the full list: 25 files across 3 packages (including generated Pigeon code and tests), 978 added lines, 24 replaced.
+Everything in this repository is the official Flutter `camera` plugin code, unchanged, except for the changes listed here. This is the full list: 37 files across 3 packages (including generated Pigeon code and tests), 2190 added lines, 42 replaced.
 
 | Package | Upstream version |
 |---|---|
@@ -29,7 +29,7 @@ git diff upstream main -- camera_platform_interface camera_android_camerax camer
 5. **Android honors the video bitrate** passed in `MediaSettings.videoBitrate`.
 6. **Photo capture options:** a photo can come out of the camera already final, with a largest side, a JPEG quality, an orientation and a GPS position, written to disk once.
 
-Nothing else is changed: focus, zoom, flash and every other behavior are the official code, and `takePicture` itself still works as before.
+Nothing else is changed: focus, zoom, flash and every other behavior are the official code. `takePicture` works as before, except that on Android it shares the photo output settings of change 6 (see there).
 
 ## 1. The new presets: `camera_platform_interface`
 
@@ -98,30 +98,42 @@ On iOS, the official presets set an `AVCaptureSession` preset, such as `.hd1280x
 An app that takes hundreds of photos in a row shouldn't have to read each one back, rewrite its metadata and re-encode it. These options make the camera write the photo once, already final.
 
 **API** (`camera_platform_interface`):
-- `PhotoOutputSettings(maxLongSide, jpegQuality)` and `CameraPlatform.setPhotoOutputSettings`: how photos are produced. They apply to cameras created after the call (Android picks the photo size when the camera is set up) and to every later capture.
-- `PhotoCaptureMetadata(rotationDegrees, latitude, longitude)` and `CameraPlatform.takePictureWithMetadata(cameraId, metadata)`: takes a photo with that metadata written into it.
+- `PhotoOutputSettings(maxLongSide, jpegQuality)` and `CameraPlatform.setPhotoOutputSettings`: how photos are produced. `jpegQuality` defaults to 90 on both platforms. The settings belong to the plugin, not to a camera: they last until the next call, across cameras being disposed and created, and until the first call photos follow `PhotoOutputSettings()`. Call it before creating the camera:
+  - Android reads them when a camera is created (it picks the photo size then), so a change reaches only later cameras. Plain `takePicture` follows them too, because it shares the camera's single `ImageCapture`.
+  - iOS reads them at each `takePictureWithMetadata`. Plain `takePicture` keeps its own image format (HEIF included) and `setJpegImageQuality`.
+- `PhotoCaptureMetadata(rotationDegrees, latitude, longitude)` and `CameraPlatform.takePictureWithMetadata(cameraId, metadata)`: takes a photo with that metadata written into it. It is always a JPEG.
+- Both types check their values when created, in release builds too, and throw an `ArgumentError` for a `maxLongSide` of zero or less, a `jpegQuality` outside 1–100, a rotation that isn't a multiple of 90, only one of latitude and longitude, or a coordinate out of range.
 - Orientation rule: `rotationDegrees` (clockwise, possibly negative) is added to the EXIF orientation the camera wrote. The orientations 1, 6, 3 and 8 stand for 0, 90, 180 and 270 degrees; any other value (a mirrored one) counts as 0. GPS gets latitude, longitude and their N/S, E/W references.
 - The `camera` package doesn't expose these; an app calls them through `CameraPlatform.instance` with the controller's `cameraId`.
 
 **Android** (`camera_android_camerax`):
-- `ImageCapture` gets its own resolution selector: the preset's one when the preset fits `maxLongSide`, otherwise the preset's aspect ratio with the size scaled down to `maxLongSide` and the closest lower size the camera has. The camera pipeline produces the photo at that size, with no CPU work; preview and video keep the preset. CameraX picks among the sizes the phone lists, so the photo can come out somewhat smaller than `maxLongSide` (e.g. 1280 wide for a 1400 limit).
-- `jpegQuality` goes to `ImageCapture.Builder.setJpegQuality`.
-- `takePictureWithMetadata` passes the location through CameraX's `ImageCapture.Metadata`, so CameraX writes it in the same save (it also writes the capture time as the GPS time). The orientation is then updated in the EXIF alone (`androidx.exifinterface`, no pixel re-encode), and only when it changes.
+- `ImageCapture` gets its own resolution selector: the preset's one (the same object) when the preset fits `maxLongSide`, otherwise the preset's aspect ratio with the size scaled down to `maxLongSide`. `max`, whose size depends on the camera, is bounded at `maxLongSide` in 4:3. The fallback is the closest lower size the camera has, then, on a camera with none that small, the closest higher one, so binding never fails for lack of a size. The camera pipeline produces the photo at that size, with no CPU work; preview and video keep the preset. CameraX picks among the sizes the phone lists, so the photo can come out somewhat smaller than `maxLongSide` (e.g. 1280 wide for a 1400 limit).
+- `jpegQuality` goes to `ImageCapture.Builder.setJpegQuality`, 90 unless set otherwise.
+- `takePictureWithMetadata` passes the location through CameraX's `ImageCapture.Metadata`, so CameraX writes it in the same save (it also writes the capture time as the GPS time). The orientation is then updated in the EXIF alone (`androidx.exifinterface`, no pixel re-encode), and only when it changes. Each capture's callback executor is shut down by the callback, so a burst doesn't leave a thread behind per photo (the official `takePicture` still creates one per photo without shutting it down).
 - Files: `pigeons/camerax_library.dart` (an `ImageCapture` constructor parameter and one method), the generated `camerax_library.g.dart` (Pigeon 26.1.7, the version upstream used, then `dart format`) and `CameraXLibrary.g.kt` (the generator's new code added by hand in the existing ktfmt style), `ImageCaptureProxyApi.java`, `android_camera_camerax.dart`, `build.gradle.kts`, and the tests that build an `ImageCapture`.
 
 **iOS** (`camera_avfoundation`):
 - `takePictureWithOptions` (Pigeon) carries the settings and metadata as plain values, so the message codec is unchanged. `Messages.swift`, `messages.g.dart` and `pigeons/messages.dart` were edited by hand, as for the presets: the pinned Pigeon (27.3.2) doesn't resolve with the Flutter SDK in use.
-- `DefaultCamera.captureToFile(options:)` uses the options' JPEG quality for the capture and hands the options to `SavePhotoDelegate`. A photo taken with options is always JPEG.
+- `DefaultCamera.captureToFile(options:)` sets the options' JPEG quality on the capture explicitly (100 included, which the official code leaves to the encoder's default) and hands the options to `SavePhotoDelegate`. A photo taken with options is always JPEG.
 - `PhotoDataProcessor.swift` (new) runs on the delegate's IO queue, before the file is written:
   - a photo within `maxLongSide` keeps the camera's encoding; only its metadata is replaced (`fileDataRepresentation(with:)`), with no re-encode;
-  - a larger one (e.g. the 3840×2160 ultra-wide) is scaled from its in-memory bytes with `CGImageSourceCreateThumbnailAtIndex` (ImageIO decodes the JPEG subsampled) and encoded once at the JPEG quality, with the metadata. The pixels keep the sensor's orientation; the EXIF orientation still describes them.
+  - a larger one (e.g. the 3840×2160 ultra-wide) is scaled from its in-memory bytes with `CGImageSourceCreateThumbnailAtIndex` (ImageIO decodes the JPEG subsampled, without caching the source) and encoded once at the same JPEG quality, with the metadata. The pixels keep the sensor's orientation; the EXIF orientation still describes them;
+  - the work runs in an `autoreleasepool`, so a burst of large photos doesn't pile up image buffers;
+  - when a step fails the photo is kept, less processed, rather than lost: unscaled if scaling fails, with the camera's own metadata if replacing it fails;
+  - the orientation is read from the top-level property, or from the TIFF dictionary when that is missing.
+- `SavePhotoDelegate` reports a photo with no data as an error. The official code skips the write and reports success with a path where nothing was written; this applies to plain `takePicture` too.
 - `Camera.swift` and the test `MockCamera.swift` gain the `captureToFile(options:)` overload.
+
+**Tests:**
+- New: `photo_output_settings_test.dart` and `photo_capture_metadata_test.dart` (interface); the photo selector, JPEG quality and `takePictureWithMetadata` in `android_camera_camerax_test.dart`; `ImageCaptureTest.java` (JPEG quality, orientation rule, EXIF rewrite on a real JPEG, location, executor shutdown, errors); `takePictureWithMetadata` in `avfoundation_camera_test.dart`; `PhotoDataProcessorTests.swift` (orientation, metadata, scaling, fallbacks) and a no-data case in `SavePhotoDelegateTests.swift`. The Mockito mocks gain the new methods.
+- So the Dart tests build against the patched interface, `camera_android_camerax` and `camera_avfoundation` override `camera_platform_interface` with the local path in their `pubspec.yaml`. An app depending on these packages ignores their overrides.
+- Tests the earlier changes had left out of date are updated: the preset count, the `switch`es over `ResolutionPreset` (which no longer compiled), the `max` case (no longer the last preset), and the stabilization modes (`level2` is now mapped).
 
 ## What is not changed
 
 - **`camera`**, the package the app imports, is untouched. It picks up these three through `dependency_overrides`.
 - **`camera_web` and the desktop packages** aren't updated for the new values. `camera_web` has `switch` statements over `ResolutionPreset` without a `default`, so it doesn't compile against the new enum. That's accepted because fhost only builds for Android and iOS.
-- **No resizing or re-encoding outside the photo capture options:** `takePicture` and video are untouched. With the options, only iOS photos larger than `maxLongSide` are scaled and re-encoded, in memory, before they are written (an earlier version shrank every iOS photo; it was removed because most iOS format sizes are close enough to the targets).
+- **No resizing or re-encoding outside the photo capture options:** video is untouched, and so is `takePicture` on iOS. On Android, `takePicture` gets the settings' size and JPEG quality, because it uses the same `ImageCapture`. With the options, only iOS photos larger than `maxLongSide` are scaled and re-encoded, in memory, before they are written (an earlier version shrank every iOS photo; it was removed because most iOS format sizes are close enough to the targets).
 
 ## Updating to a new official release
 

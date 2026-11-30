@@ -899,7 +899,7 @@ class CameraApi {
   /// file.
   Future<String> takePictureWithOptions(
     int? maxLongSide,
-    int? jpegQuality,
+    int jpegQuality,
     int rotationDegrees,
     double? latitude,
     double? longitude,

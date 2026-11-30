@@ -3,6 +3,7 @@
 // Do not manually edit this file.
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+
 import 'dart:async' as _i5;
 import 'dart:typed_data' as _i7;
 
@@ -1468,6 +1469,45 @@ class MockImageCapture extends _i1.Mock implements _i2.ImageCapture {
               _i6.dummyValue<String>(
                 this,
                 Invocation.method(#takePicture, [systemServicesManager]),
+              ),
+            ),
+          )
+          as _i5.Future<String>);
+
+  @override
+  _i5.Future<String> takePictureWithMetadata(
+    _i2.SystemServicesManager? systemServicesManager,
+    double? latitude,
+    double? longitude,
+    int? rotationDegrees,
+  ) =>
+      (super.noSuchMethod(
+            Invocation.method(#takePictureWithMetadata, [
+              systemServicesManager,
+              latitude,
+              longitude,
+              rotationDegrees,
+            ]),
+            returnValue: _i5.Future<String>.value(
+              _i6.dummyValue<String>(
+                this,
+                Invocation.method(#takePictureWithMetadata, [
+                  systemServicesManager,
+                  latitude,
+                  longitude,
+                  rotationDegrees,
+                ]),
+              ),
+            ),
+            returnValueForMissingStub: _i5.Future<String>.value(
+              _i6.dummyValue<String>(
+                this,
+                Invocation.method(#takePictureWithMetadata, [
+                  systemServicesManager,
+                  latitude,
+                  longitude,
+                  rotationDegrees,
+                ]),
               ),
             ),
           )

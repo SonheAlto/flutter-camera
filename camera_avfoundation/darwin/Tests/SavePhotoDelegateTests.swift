@@ -46,6 +46,22 @@ final class SavePhotoDelegateTests: XCTestCase {
     waitForExpectations(timeout: 30, handler: nil)
   }
 
+  // Hauseful patch: a photo without data is reported as a failure.
+  func testHandlePhotoCaptureResult_mustCompleteWithErrorIfThereIsNoData() {
+    let completionExpectation = expectation(
+      description: "Must complete with error if the photo has no data.")
+    let ioQueue = DispatchQueue(label: "test")
+    let delegate = SavePhotoDelegate(path: "test", ioQueue: ioQueue) { path, error in
+      XCTAssertNotNil(error)
+      XCTAssertNil(path)
+      completionExpectation.fulfill()
+    }
+
+    delegate.handlePhotoCaptureResult(error: nil) { nil }
+
+    waitForExpectations(timeout: 30, handler: nil)
+  }
+
   func testHandlePhotoCaptureResult_mustCompleteWithFilePathIfSuccessToWrite() {
     let completionExpectation = expectation(
       description: "Must complete with file path if succeeds to write file.")

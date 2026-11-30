@@ -456,6 +456,32 @@ void main() {
       },
     );
 
+    // Hauseful patch: photo capture options.
+    test(
+      'Default implementation of setPhotoOutputSettings() should throw unimplemented error',
+      () {
+        final cameraPlatform = ExtendsCameraPlatform();
+
+        expect(
+          () => cameraPlatform.setPhotoOutputSettings(PhotoOutputSettings()),
+          throwsUnimplementedError,
+        );
+      },
+    );
+
+    test(
+      'Default implementation of takePictureWithMetadata() should throw unimplemented error',
+      () {
+        final cameraPlatform = ExtendsCameraPlatform();
+
+        expect(
+          () =>
+              cameraPlatform.takePictureWithMetadata(1, PhotoCaptureMetadata()),
+          throwsUnimplementedError,
+        );
+      },
+    );
+
     test(
       'Default implementation of getMaxZoomLevel() should throw unimplemented error',
       () {

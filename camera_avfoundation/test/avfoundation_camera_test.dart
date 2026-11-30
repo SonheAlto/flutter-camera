@@ -380,6 +380,65 @@ void main() {
       expect(file.path, stubPath);
     });
 
+    // Hauseful patch: photo capture options.
+    test(
+      'Should take a picture with metadata and the default photo output settings',
+      () async {
+        const stubPath = '/test/path.jpg';
+        when(
+          mockApi.takePictureWithOptions(null, 90, 0, null, null),
+        ).thenAnswer((_) async => stubPath);
+
+        final XFile file = await camera.takePictureWithMetadata(
+          cameraId,
+          PhotoCaptureMetadata(),
+        );
+
+        expect(file.path, stubPath);
+      },
+    );
+
+    test(
+      'Should take a picture with metadata and the latest photo output settings',
+      () async {
+        const stubPath = '/test/path.jpg';
+        when(
+          mockApi.takePictureWithOptions(1920, 80, -90, -23.5, -46.6),
+        ).thenAnswer((_) async => stubPath);
+
+        await camera.setPhotoOutputSettings(
+          PhotoOutputSettings(maxLongSide: 1920, jpegQuality: 80),
+        );
+        final XFile file = await camera.takePictureWithMetadata(
+          cameraId,
+          PhotoCaptureMetadata(
+            rotationDegrees: -90,
+            latitude: -23.5,
+            longitude: -46.6,
+          ),
+        );
+
+        expect(file.path, stubPath);
+        verifyNever(mockApi.takePicture());
+      },
+    );
+
+    test(
+      'Should take a plain picture without the photo output settings',
+      () async {
+        const stubPath = '/test/path.jpg';
+        when(mockApi.takePicture()).thenAnswer((_) async => stubPath);
+
+        await camera.setPhotoOutputSettings(
+          PhotoOutputSettings(maxLongSide: 1920, jpegQuality: 80),
+        );
+        final XFile file = await camera.takePicture(cameraId);
+
+        expect(file.path, stubPath);
+        verifyNever(mockApi.takePictureWithOptions(any, any, any, any, any));
+      },
+    );
+
     test('Should prepare for video recording', () async {
       await camera.prepareForVideoRecording();
 

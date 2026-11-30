@@ -10,18 +10,32 @@
 /// Used in [CameraPlatform.takePictureWithMetadata].
 class PhotoCaptureMetadata {
   /// Creates a [PhotoCaptureMetadata].
-  const PhotoCaptureMetadata({
+  ///
+  /// Throws an [ArgumentError] when [rotationDegrees] isn't a multiple of 90,
+  /// when only one of [latitude] and [longitude] is given, or when either is
+  /// out of range.
+  PhotoCaptureMetadata({
     this.rotationDegrees = 0,
     this.latitude,
     this.longitude,
-  }) : assert(
-         rotationDegrees % 90 == 0,
-         'rotationDegrees must be a multiple of 90',
-       ),
-       assert(
-         (latitude == null) == (longitude == null),
-         'latitude and longitude must be given together',
-       );
+  }) {
+    if (rotationDegrees % 90 != 0) {
+      throw ArgumentError.value(
+        rotationDegrees,
+        'rotationDegrees',
+        'must be a multiple of 90',
+      );
+    }
+    if ((latitude == null) != (longitude == null)) {
+      throw ArgumentError('latitude and longitude must be given together');
+    }
+    if (latitude != null && (latitude! < -90 || latitude! > 90)) {
+      throw RangeError.range(latitude!, -90, 90, 'latitude');
+    }
+    if (longitude != null && (longitude! < -180 || longitude! > 180)) {
+      throw RangeError.range(longitude!, -180, 180, 'longitude');
+    }
+  }
 
   /// Degrees, clockwise and possibly negative, added to the EXIF orientation
   /// the camera writes.

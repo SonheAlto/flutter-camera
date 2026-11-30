@@ -70,8 +70,14 @@ class SavePhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
       guard let strongSelf = self else { return }
 
       do {
-        let data = photoDataProvider()
-        try data?.writeToPath(strongSelf.path, options: .atomic)
+        // Hauseful patch: no data is a failure, rather than reporting a path
+        // where nothing was written.
+        guard let data = photoDataProvider() else {
+          throw NSError(
+            domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+            userInfo: [NSLocalizedDescriptionKey: "The captured photo has no data to write."])
+        }
+        try data.writeToPath(strongSelf.path, options: .atomic)
         strongSelf.completionHandler(strongSelf.path, nil)
       } catch {
         strongSelf.completionHandler(nil, error)

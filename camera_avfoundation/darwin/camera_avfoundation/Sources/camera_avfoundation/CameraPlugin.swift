@@ -373,12 +373,12 @@ extension CameraPlugin: CameraApi {
 
   // Hauseful patch: photo capture options.
   func takePictureWithOptions(
-    maxLongSide: Int64?, jpegQuality: Int64?, rotationDegrees: Int64, latitude: Double?,
+    maxLongSide: Int64?, jpegQuality: Int64, rotationDegrees: Int64, latitude: Double?,
     longitude: Double?, completion: @escaping (Result<String, any Error>) -> Void
   ) {
     let options = PhotoCaptureOptions(
       maxLongSide: maxLongSide.map { Int($0) },
-      jpegQuality: jpegQuality.map { Int($0) },
+      jpegQuality: Int(jpegQuality),
       rotationDegrees: Int(rotationDegrees),
       latitude: latitude,
       longitude: longitude)

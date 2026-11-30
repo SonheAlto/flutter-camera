@@ -833,8 +833,10 @@ final class DefaultCamera: NSObject, Camera {
       fileExtension = "heif"
     } else {
       fileExtension = "jpg"
-      let quality = options?.jpegQuality.map { Int64($0) } ?? imageQuality
-      if quality < 100 {
+      // Hauseful patch: with options, the JPEG quality is always set
+      // explicitly, 100 included, so it matches the scaled photos' encoding.
+      let quality = options.map { Int64($0.jpegQuality) } ?? imageQuality
+      if quality < 100 || options != nil {
         settings = AVCapturePhotoSettings(format: [
           AVVideoCodecKey: AVVideoCodecType.jpeg,
           AVVideoCompressionPropertiesKey: [

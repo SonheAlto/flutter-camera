@@ -10,28 +10,37 @@
 /// Used in [CameraPlatform.setPhotoOutputSettings].
 class PhotoOutputSettings {
   /// Creates a [PhotoOutputSettings].
-  const PhotoOutputSettings({this.maxLongSide, this.jpegQuality})
-    : assert(
-        maxLongSide == null || maxLongSide > 0,
-        'maxLongSide must be null or greater than zero',
-      ),
-      assert(
-        jpegQuality == null || (jpegQuality >= 1 && jpegQuality <= 100),
-        'jpegQuality must be null or between 1 and 100',
+  ///
+  /// Throws an [ArgumentError] when [maxLongSide] isn't greater than zero or
+  /// [jpegQuality] isn't between 1 and 100.
+  PhotoOutputSettings({
+    this.maxLongSide,
+    this.jpegQuality = defaultJpegQuality,
+  }) {
+    if (maxLongSide != null && maxLongSide! <= 0) {
+      throw ArgumentError.value(
+        maxLongSide,
+        'maxLongSide',
+        'must be null or greater than zero',
       );
+    }
+    RangeError.checkValueInInterval(jpegQuality, 1, 100, 'jpegQuality');
+  }
+
+  /// The JPEG quality used when none is given, the same on every platform.
+  static const int defaultJpegQuality = 90;
 
   /// The largest side, in pixels, a photo may have.
   ///
   /// A photo whose longer side is larger comes out scaled down to it, keeping
   /// its aspect ratio. Android picks the photo size at the source, so the
-  /// photo may come out somewhat smaller than this; iOS scales the captured
-  /// photo before it is written. Null keeps the size the preset gives.
+  /// photo may come out somewhat smaller than this (or, on a camera with no
+  /// size that small, the smallest larger one); iOS scales the captured photo
+  /// before it is written. Null keeps the size the preset gives.
   final int? maxLongSide;
 
   /// The JPEG quality photos are encoded at, from 1 (lowest) to 100 (highest).
-  ///
-  /// Null keeps the platform's default.
-  final int? jpegQuality;
+  final int jpegQuality;
 
   @override
   bool operator ==(Object other) =>

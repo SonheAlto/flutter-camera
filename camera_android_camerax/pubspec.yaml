@@ -35,3 +35,9 @@ dev_dependencies:
 
 topics:
   - camera
+
+# Hauseful patch: the package's own tests build against the patched platform
+# interface in this repository. Apps depending on this package ignore it.
+dependency_overrides:
+  camera_platform_interface:
+    path: ../camera_platform_interface

@@ -13,6 +13,7 @@
 		335A7B052F6B061D005902FE /* PhotoCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335A7AFE2F6B061D005902FE /* PhotoCaptureTests.swift */; };
 		3097B748B18C43AFBCA006FF /* CameraStartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F0FB15D14F347278D8F9FB4 /* CameraStartTests.swift */; };
 		335A7B062F6B061D005902FE /* SavePhotoDelegateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335A7B012F6B061D005902FE /* SavePhotoDelegateTests.swift */; };
+		335A7B622F6B061D005902FE /* PhotoDataProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335A7B612F6B061D005902FE /* PhotoDataProcessorTests.swift */; };
 		335A7B072F6B061D005902FE /* MockCameraDeviceDiscoverer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335A7AED2F6B061D005902FE /* MockCameraDeviceDiscoverer.swift */; };
 		335A7B082F6B061D005902FE /* MockFlutterTextureRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335A7AF92F6B061D005902FE /* MockFlutterTextureRegistry.swift */; };
 		335A7B092F6B061D005902FE /* QueueUtilsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335A7AFF2F6B061D005902FE /* QueueUtilsTests.swift */; };
@@ -131,6 +132,7 @@
 		335A7AFF2F6B061D005902FE /* QueueUtilsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueUtilsTests.swift; sourceTree = "<group>"; };
 		335A7B002F6B061D005902FE /* SampleBufferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleBufferTests.swift; sourceTree = "<group>"; };
 		335A7B012F6B061D005902FE /* SavePhotoDelegateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavePhotoDelegateTests.swift; sourceTree = "<group>"; };
+		335A7B612F6B061D005902FE /* PhotoDataProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDataProcessorTests.swift; sourceTree = "<group>"; };
 		335A7B022F6B061D005902FE /* StreamingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingTests.swift; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -184,6 +186,7 @@
 				335A7AE32F6B061D005902FE /* CameraTestUtils.swift */,
 				335A7AE82F6B061D005902FE /* CameraZoomTests.swift */,
 				335A7AFE2F6B061D005902FE /* PhotoCaptureTests.swift */,
+				335A7B612F6B061D005902FE /* PhotoDataProcessorTests.swift */,
 				335A7AFF2F6B061D005902FE /* QueueUtilsTests.swift */,
 				335A7B002F6B061D005902FE /* SampleBufferTests.swift */,
 				335A7B012F6B061D005902FE /* SavePhotoDelegateTests.swift */,
@@ -420,6 +423,7 @@
 				335A7B052F6B061D005902FE /* PhotoCaptureTests.swift in Sources */,
 				3097B748B18C43AFBCA006FF /* CameraStartTests.swift in Sources */,
 				335A7B062F6B061D005902FE /* SavePhotoDelegateTests.swift in Sources */,
+				335A7B622F6B061D005902FE /* PhotoDataProcessorTests.swift in Sources */,
 				335A7B072F6B061D005902FE /* MockCameraDeviceDiscoverer.swift in Sources */,
 				335A7B082F6B061D005902FE /* MockFlutterTextureRegistry.swift in Sources */,
 				335A7B092F6B061D005902FE /* QueueUtilsTests.swift in Sources */,

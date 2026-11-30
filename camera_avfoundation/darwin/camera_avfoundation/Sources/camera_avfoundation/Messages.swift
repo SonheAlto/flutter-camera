@@ -844,7 +844,7 @@ protocol CameraApi {
   /// metadata, written to disk once, and returns the path to the resulting
   /// file.
   func takePictureWithOptions(
-    maxLongSide: Int64?, jpegQuality: Int64?, rotationDegrees: Int64, latitude: Double?,
+    maxLongSide: Int64?, jpegQuality: Int64, rotationDegrees: Int64, latitude: Double?,
     longitude: Double?, completion: @escaping (Result<String, Error>) -> Void)
   /// Does any preprocessing necessary before beginning to record video.
   func prepareForVideoRecording(completion: @escaping (Result<Void, Error>) -> Void)
@@ -1124,7 +1124,7 @@ class CameraApiSetup {
       takePictureWithOptionsChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let maxLongSideArg: Int64? = nilOrValue(args[0])
-        let jpegQualityArg: Int64? = nilOrValue(args[1])
+        let jpegQualityArg = args[1] as! Int64
         let rotationDegreesArg = args[2] as! Int64
         let latitudeArg: Double? = nilOrValue(args[3])
         let longitudeArg: Double? = nilOrValue(args[4])

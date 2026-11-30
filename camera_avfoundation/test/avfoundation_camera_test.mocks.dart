@@ -142,6 +142,49 @@ class MockCameraApi extends _i1.Mock implements _i2.CameraApi {
           as _i4.Future<String>);
 
   @override
+  _i4.Future<String> takePictureWithOptions(
+    int? maxLongSide,
+    int? jpegQuality,
+    int? rotationDegrees,
+    double? latitude,
+    double? longitude,
+  ) =>
+      (super.noSuchMethod(
+            Invocation.method(#takePictureWithOptions, [
+              maxLongSide,
+              jpegQuality,
+              rotationDegrees,
+              latitude,
+              longitude,
+            ]),
+            returnValue: _i4.Future<String>.value(
+              _i3.dummyValue<String>(
+                this,
+                Invocation.method(#takePictureWithOptions, [
+                  maxLongSide,
+                  jpegQuality,
+                  rotationDegrees,
+                  latitude,
+                  longitude,
+                ]),
+              ),
+            ),
+            returnValueForMissingStub: _i4.Future<String>.value(
+              _i3.dummyValue<String>(
+                this,
+                Invocation.method(#takePictureWithOptions, [
+                  maxLongSide,
+                  jpegQuality,
+                  rotationDegrees,
+                  latitude,
+                  longitude,
+                ]),
+              ),
+            ),
+          )
+          as _i4.Future<String>);
+
+  @override
   _i4.Future<void> prepareForVideoRecording() =>
       (super.noSuchMethod(
             Invocation.method(#prepareForVideoRecording, []),

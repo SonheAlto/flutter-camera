@@ -30,7 +30,7 @@ class AVFoundationCamera extends CameraPlatform {
 
   /// Hauseful patch: how photos are produced, set by [setPhotoOutputSettings]
   /// and sent with every [takePictureWithMetadata].
-  PhotoOutputSettings _photoOutputSettings = const PhotoOutputSettings();
+  PhotoOutputSettings _photoOutputSettings = PhotoOutputSettings();
 
   /// The controller we need to broadcast the different events coming
   /// from handleMethodCall, specific to camera events.
@@ -188,7 +188,8 @@ class AVFoundationCamera extends CameraPlatform {
   }
 
   /// Hauseful patch: sets how photos are produced, applied to every later
-  /// [takePictureWithMetadata].
+  /// [takePictureWithMetadata]. [takePicture] keeps its own image format and
+  /// JPEG quality.
   @override
   Future<void> setPhotoOutputSettings(PhotoOutputSettings settings) async {
     _photoOutputSettings = settings;

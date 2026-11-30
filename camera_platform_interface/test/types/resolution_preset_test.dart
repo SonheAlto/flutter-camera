@@ -6,10 +6,11 @@ import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('ResolutionPreset should contain 6 options', () {
+  // Hauseful patch: the three 4:3 presets come after the upstream ones.
+  test('ResolutionPreset should contain 9 options', () {
     const List<ResolutionPreset> values = ResolutionPreset.values;
 
-    expect(values.length, 6);
+    expect(values.length, 9);
   });
 
   test('ResolutionPreset enum should have items in correct index', () {
@@ -21,5 +22,8 @@ void main() {
     expect(values[3], ResolutionPreset.veryHigh);
     expect(values[4], ResolutionPreset.ultraHigh);
     expect(values[5], ResolutionPreset.max);
+    expect(values[6], ResolutionPreset.high4x3);
+    expect(values[7], ResolutionPreset.veryHigh4x3);
+    expect(values[8], ResolutionPreset.ultraHigh4x3);
   });
 }

@@ -14,8 +14,8 @@ import ImageIO
 struct PhotoCaptureOptions {
   /// The largest side, in pixels, the photo may have; nil keeps its size.
   let maxLongSide: Int?
-  /// The JPEG quality, from 1 to 100; nil keeps the camera's default.
-  let jpegQuality: Int?
+  /// The JPEG quality, from 1 to 100.
+  let jpegQuality: Int
   /// Degrees, clockwise and possibly negative, added to the photo's EXIF
   /// orientation.
   let rotationDegrees: Int
@@ -30,22 +30,47 @@ enum PhotoDataProcessor {
   ///
   /// A photo within the longest side keeps the camera's encoding and only has
   /// its metadata replaced. A larger one is scaled down from its in-memory
-  /// bytes (a subsampled decode) and encoded once, with the metadata.
+  /// bytes (a subsampled decode) and encoded once, with the metadata. When a
+  /// step fails, the photo falls back to a less processed version rather than
+  /// being lost: unscaled, then without the new metadata. Nil only when the
+  /// camera gave no data at all.
   static func fileData(for photo: AVCapturePhoto, options: PhotoCaptureOptions) -> Data? {
-    let metadata = metadataApplying(options, to: photo.metadata)
+    fileData(
+      options: options,
+      metadata: photo.metadata,
+      dimensions: photo.resolvedSettings.photoDimensions,
+      originalData: { photo.fileDataRepresentation() },
+      dataReplacingMetadata: { metadata in
+        photo.fileDataRepresentation(with: MetadataReplacer(metadata: metadata))
+      })
+  }
 
-    let dimensions = photo.resolvedSettings.photoDimensions
-    let longSide = Int(max(dimensions.width, dimensions.height))
-    if let maxLongSide = options.maxLongSide, longSide > maxLongSide,
-      let originalData = photo.fileDataRepresentation(),
-      let scaledData = scaledJPEGData(
-        from: originalData, maxLongSide: maxLongSide, jpegQuality: options.jpegQuality,
-        metadata: metadata)
-    {
-      return scaledData
+  /// `fileData(for:options:)` with the photo's parts given separately, so it
+  /// can be tested without a real capture.
+  static func fileData(
+    options: PhotoCaptureOptions,
+    metadata photoMetadata: [String: Any],
+    dimensions: CMVideoDimensions,
+    originalData: () -> Data?,
+    dataReplacingMetadata: ([String: Any]) -> Data?
+  ) -> Data? {
+    // Drains the intermediate image buffers right away, which matters in a
+    // burst of large photos.
+    autoreleasepool {
+      let metadata = metadataApplying(options, to: photoMetadata)
+
+      let longSide = Int(max(dimensions.width, dimensions.height))
+      if let maxLongSide = options.maxLongSide, longSide > maxLongSide,
+        let data = originalData(),
+        let scaledData = scaledJPEGData(
+          from: data, maxLongSide: maxLongSide, jpegQuality: options.jpegQuality,
+          metadata: metadata)
+      {
+        return scaledData
+      }
+
+      return dataReplacingMetadata(metadata) ?? originalData()
     }
-
-    return photo.fileDataRepresentation(with: MetadataReplacer(metadata: metadata))
   }
 
   /// `metadata` with the orientation turned by `options.rotationDegrees` and,
@@ -55,8 +80,11 @@ enum PhotoDataProcessor {
   {
     var result = metadata
 
+    let tiff = metadata[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
     let currentOrientation =
-      (metadata[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
+      (metadata[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue
+      ?? (tiff?[kCGImagePropertyTIFFOrientation as String] as? NSNumber)?.intValue
+      ?? 1
     let orientation = orientationWithRotation(
       currentOrientation, rotationDegrees: options.rotationDegrees)
     result[kCGImagePropertyOrientation as String] = orientation
@@ -101,9 +129,12 @@ enum PhotoDataProcessor {
   /// smaller image, so the full-size image is never decoded. The pixels keep
   /// the sensor's orientation; the EXIF orientation still describes them.
   static func scaledJPEGData(
-    from data: Data, maxLongSide: Int, jpegQuality: Int?, metadata: [String: Any]
+    from data: Data, maxLongSide: Int, jpegQuality: Int, metadata: [String: Any]
   ) -> Data? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+    guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
+      return nil
+    }
     let thumbnailOptions: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceThumbnailMaxPixelSize: maxLongSide,
@@ -123,10 +154,8 @@ enum PhotoDataProcessor {
       exif[kCGImagePropertyExifPixelYDimension as String] = image.height
       properties[kCGImagePropertyExifDictionary as String] = exif
     }
-    if let jpegQuality = jpegQuality {
-      properties[kCGImageDestinationLossyCompressionQuality as String] =
-        Double(jpegQuality) / 100.0
-    }
+    properties[kCGImageDestinationLossyCompressionQuality as String] =
+      Double(jpegQuality) / 100.0
 
     let output = NSMutableData()
     guard

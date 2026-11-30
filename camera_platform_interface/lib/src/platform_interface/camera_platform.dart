@@ -140,8 +140,18 @@ abstract class CameraPlatform extends PlatformInterface {
 
   /// Sets how still photos are produced: their largest side and JPEG quality.
   ///
-  /// Applies to cameras created after this call (Android sizes photos when
-  /// the camera is set up) and to every later capture.
+  /// The settings belong to the plugin, not to one camera: they last until
+  /// the next call, across cameras being disposed and created. Until the
+  /// first call, photos follow `PhotoOutputSettings()` (no size limit, JPEG
+  /// quality [PhotoOutputSettings.defaultJpegQuality]).
+  ///
+  /// [takePictureWithMetadata] follows them on every platform. Beyond that,
+  /// platforms differ, so call this before creating the camera:
+  /// - Android reads them when a camera is created, so a change reaches only
+  ///   the cameras created after it. [takePicture] follows them too, since it
+  ///   shares the camera's photo output.
+  /// - iOS reads them at each [takePictureWithMetadata]. [takePicture] keeps
+  ///   its own image format and JPEG quality.
   Future<void> setPhotoOutputSettings(PhotoOutputSettings settings) {
     throw UnimplementedError('setPhotoOutputSettings() is not implemented.');
   }
@@ -149,8 +159,8 @@ abstract class CameraPlatform extends PlatformInterface {
   /// Captures an image with [metadata] written into it, and returns the file
   /// where it was saved.
   ///
-  /// The photo follows the latest [setPhotoOutputSettings] and is written to
-  /// disk once, already final.
+  /// The photo follows the [setPhotoOutputSettings] in effect, is always a
+  /// JPEG, and is written to disk once, already final.
   Future<XFile> takePictureWithMetadata(
     int cameraId,
     PhotoCaptureMetadata metadata,
