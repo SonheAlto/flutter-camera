@@ -561,6 +561,7 @@ class MethodChannelCamera extends CameraPlatform {
         return 'medium';
       case ResolutionPreset.low:
         return 'low';
+      // Hauseful patch: the 4:3 presets.
       case ResolutionPreset.high4x3:
         return 'high4x3';
       case ResolutionPreset.veryHigh4x3:

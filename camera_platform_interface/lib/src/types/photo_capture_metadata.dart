@@ -29,10 +29,11 @@ class PhotoCaptureMetadata {
     if ((latitude == null) != (longitude == null)) {
       throw ArgumentError('latitude and longitude must be given together');
     }
-    if (latitude != null && (latitude! < -90 || latitude! > 90)) {
+    // Written as "not within" so NaN is rejected too.
+    if (latitude != null && !(latitude! >= -90 && latitude! <= 90)) {
       throw RangeError.range(latitude!, -90, 90, 'latitude');
     }
-    if (longitude != null && (longitude! < -180 || longitude! > 180)) {
+    if (longitude != null && !(longitude! >= -180 && longitude! <= 180)) {
       throw RangeError.range(longitude!, -180, 180, 'longitude');
     }
   }

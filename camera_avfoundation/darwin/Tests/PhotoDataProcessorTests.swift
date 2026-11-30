@@ -199,7 +199,22 @@ final class PhotoDataProcessorTests: XCTestCase {
     XCTAssertEqual(data, replaced)
   }
 
-  func testFileData_fallsBackToTheOriginalDataWhenTheMetadataCannotBeReplaced() {
+  func testFileData_reencodesWithTheMetadataWhenItCannotBeReplacedInPlace() throws {
+    let data = PhotoDataProcessor.fileData(
+      options: options(rotationDegrees: 90, latitude: -23.5, longitude: -46.6),
+      metadata: [kCGImagePropertyOrientation as String: 1],
+      dimensions: CMVideoDimensions(width: 400, height: 300),
+      originalData: { self.makeJPEG(width: 400, height: 300) },
+      dataReplacingMetadata: { _ in nil })
+
+    let result = properties(of: try XCTUnwrap(data))
+    XCTAssertEqual(result[kCGImagePropertyPixelWidth as String] as? Int, 400)
+    XCTAssertEqual(result[kCGImagePropertyOrientation as String] as? Int, 6)
+    let gps = result[kCGImagePropertyGPSDictionary as String] as? [String: Any]
+    XCTAssertEqual(gps?[kCGImagePropertyGPSLatitudeRef as String] as? String, "S")
+  }
+
+  func testFileData_fallsBackToTheOriginalDataWhenNothingElseWorks() {
     let original = Data([1, 2, 3])
 
     let data = PhotoDataProcessor.fileData(

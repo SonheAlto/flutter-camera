@@ -60,6 +60,14 @@ void main() {
       () => PhotoCaptureMetadata(latitude: 0, longitude: -180.1),
       throwsArgumentError,
     );
+    expect(
+      () => PhotoCaptureMetadata(latitude: double.nan, longitude: 0),
+      throwsArgumentError,
+    );
+    expect(
+      () => PhotoCaptureMetadata(latitude: 0, longitude: double.nan),
+      throwsArgumentError,
+    );
   });
 
   test('equality and hashCode follow the values', () {

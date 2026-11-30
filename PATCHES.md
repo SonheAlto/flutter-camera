@@ -1,6 +1,6 @@
 # What this fork changes
 
-Everything in this repository is the official Flutter `camera` plugin code, unchanged, except for the changes listed here. This is the full list: 37 files across 3 packages (including generated Pigeon code and tests), 2190 added lines, 42 replaced.
+Everything in this repository is the official Flutter `camera` plugin code, unchanged, except for the changes listed here. This is the full list: 37 files across 3 packages (including generated Pigeon code and tests), 2225 added lines, 42 replaced.
 
 | Package | Upstream version |
 |---|---|
@@ -11,7 +11,7 @@ Everything in this repository is the official Flutter `camera` plugin code, unch
 Every change in the code is marked with a `Hauseful patch` comment, so this works to find them:
 
 ```bash
-grep -rn "Hauseful patch" --include='*.dart' --include='*.swift' .
+grep -rn "Hauseful patch" --include='*.dart' --include='*.swift' --include='*.java' --include='*.kt' --include='*.kts' --include='*.yaml' .
 ```
 
 To see the exact diff against the official code, compare the two branches. `upstream` holds the untouched pub.dev releases; `main` has our changes on top.
@@ -102,7 +102,7 @@ An app that takes hundreds of photos in a row shouldn't have to read each one ba
   - Android reads them when a camera is created (it picks the photo size then), so a change reaches only later cameras. Plain `takePicture` follows them too, because it shares the camera's single `ImageCapture`.
   - iOS reads them at each `takePictureWithMetadata`. Plain `takePicture` keeps its own image format (HEIF included) and `setJpegImageQuality`.
 - `PhotoCaptureMetadata(rotationDegrees, latitude, longitude)` and `CameraPlatform.takePictureWithMetadata(cameraId, metadata)`: takes a photo with that metadata written into it. It is always a JPEG.
-- Both types check their values when created, in release builds too, and throw an `ArgumentError` for a `maxLongSide` of zero or less, a `jpegQuality` outside 1–100, a rotation that isn't a multiple of 90, only one of latitude and longitude, or a coordinate out of range.
+- Both types check their values when created, in release builds too, and throw an `ArgumentError` for a `maxLongSide` of zero or less, a `jpegQuality` outside 1–100, a rotation that isn't a multiple of 90, only one of latitude and longitude, or a coordinate out of range or NaN.
 - Orientation rule: `rotationDegrees` (clockwise, possibly negative) is added to the EXIF orientation the camera wrote. The orientations 1, 6, 3 and 8 stand for 0, 90, 180 and 270 degrees; any other value (a mirrored one) counts as 0. GPS gets latitude, longitude and their N/S, E/W references.
 - The `camera` package doesn't expose these; an app calls them through `CameraPlatform.instance` with the controller's `cameraId`.
 
@@ -119,7 +119,7 @@ An app that takes hundreds of photos in a row shouldn't have to read each one ba
   - a photo within `maxLongSide` keeps the camera's encoding; only its metadata is replaced (`fileDataRepresentation(with:)`), with no re-encode;
   - a larger one (e.g. the 3840×2160 ultra-wide) is scaled from its in-memory bytes with `CGImageSourceCreateThumbnailAtIndex` (ImageIO decodes the JPEG subsampled, without caching the source) and encoded once at the same JPEG quality, with the metadata. The pixels keep the sensor's orientation; the EXIF orientation still describes them;
   - the work runs in an `autoreleasepool`, so a burst of large photos doesn't pile up image buffers;
-  - when a step fails the photo is kept, less processed, rather than lost: unscaled if scaling fails, with the camera's own metadata if replacing it fails;
+  - when a step fails the photo is kept, less processed, rather than lost: unscaled if scaling fails; re-encoded once at full size with the metadata if it can't be replaced in place (so the orientation and location survive); the camera's data as is only if that fails too;
   - the orientation is read from the top-level property, or from the TIFF dictionary when that is missing.
 - `SavePhotoDelegate` reports a photo with no data as an error. The official code skips the write and reports success with a path where nothing was written; this applies to plain `takePicture` too.
 - `Camera.swift` and the test `MockCamera.swift` gain the `captureToFile(options:)` overload.

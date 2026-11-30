@@ -32,7 +32,9 @@ enum PhotoDataProcessor {
   /// its metadata replaced. A larger one is scaled down from its in-memory
   /// bytes (a subsampled decode) and encoded once, with the metadata. When a
   /// step fails, the photo falls back to a less processed version rather than
-  /// being lost: unscaled, then without the new metadata. Nil only when the
+  /// being lost: unscaled; then, if the metadata can't be replaced in place,
+  /// re-encoded once at full size with it, so the orientation and location
+  /// aren't dropped; and only last the camera's data as is. Nil only when the
   /// camera gave no data at all.
   static func fileData(for photo: AVCapturePhoto, options: PhotoCaptureOptions) -> Data? {
     fileData(
@@ -69,7 +71,14 @@ enum PhotoDataProcessor {
         return scaledData
       }
 
-      return dataReplacingMetadata(metadata) ?? originalData()
+      if let replacedData = dataReplacingMetadata(metadata) {
+        return replacedData
+      }
+      guard let data = originalData() else { return nil }
+      guard longSide > 0 else { return data }
+      return scaledJPEGData(
+        from: data, maxLongSide: min(options.maxLongSide ?? longSide, longSide),
+        jpegQuality: options.jpegQuality, metadata: metadata) ?? data
     }
   }
 
