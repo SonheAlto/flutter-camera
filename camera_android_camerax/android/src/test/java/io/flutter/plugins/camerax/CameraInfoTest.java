@@ -5,12 +5,15 @@
 package io.flutter.plugins.camerax;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import androidx.annotation.OptIn;
 import androidx.camera.core.CameraInfo;
 import androidx.camera.core.CameraSelector;
 import androidx.camera.core.CameraState;
+import androidx.camera.core.ExperimentalZeroShutterLag;
 import androidx.camera.core.ExposureState;
 import androidx.camera.core.ZoomState;
 import androidx.lifecycle.LiveData;
@@ -86,6 +89,17 @@ public class CameraInfoTest {
     when(instance.getExposureState()).thenReturn(value);
 
     assertEquals(value, api.exposureState(instance));
+  }
+
+  @Test
+  @OptIn(markerClass = ExperimentalZeroShutterLag.class)
+  public void isZslSupported_returnsCameraInfoZslSupport() {
+    final PigeonApiCameraInfo api = new TestProxyApiRegistrar().getPigeonApiCameraInfo();
+
+    final CameraInfo instance = mock(CameraInfo.class);
+    when(instance.isZslSupported()).thenReturn(true);
+
+    assertTrue(api.isZslSupported(instance));
   }
 
   @SuppressWarnings("unchecked")

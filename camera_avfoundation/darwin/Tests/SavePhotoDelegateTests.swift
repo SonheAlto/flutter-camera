@@ -112,4 +112,22 @@ final class SavePhotoDelegateTests: XCTestCase {
 
     waitForExpectations(timeout: 30, handler: nil)
   }
+
+  // Hauseful patch: shutter-started callback fires on willCapturePhotoFor.
+  func testHandleWillCapturePhoto_invokesOnCaptureStarted() {
+    let startedExpectation = expectation(
+      description: "Must invoke onCaptureStarted when willCapturePhotoFor fires.")
+    let ioQueue = DispatchQueue(label: "test")
+    let delegate = SavePhotoDelegate(
+      path: "test",
+      ioQueue: ioQueue,
+      onCaptureStarted: {
+        startedExpectation.fulfill()
+      }
+    ) { _, _ in }
+
+    delegate.handleWillCapturePhoto()
+
+    waitForExpectations(timeout: 5, handler: nil)
+  }
 }

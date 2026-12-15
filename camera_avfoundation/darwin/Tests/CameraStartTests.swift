@@ -35,4 +35,40 @@ final class CameraStartTests: XCTestCase {
     XCTAssertEqual(mockOutput.maxPhotoDimensions.width, 4032)
     XCTAssertEqual(mockOutput.maxPhotoDimensions.height, 3024)
   }
+
+  // Hauseful patch: enables non-lossy responsive capture on iOS 17+ when supported.
+  func testStart_enablesResponsiveCaptureWhenSupported() throws {
+    guard #available(iOS 17.0, *) else {
+      throw XCTSkip("isResponsiveCaptureEnabled requires iOS 17.")
+    }
+
+    let configuration = CameraTestUtils.createTestCameraConfiguration()
+    let cam = CameraTestUtils.createTestCamera(configuration)
+
+    let mockOutput = MockCapturePhotoOutput()
+    mockOutput.isResponsiveCaptureSupported = true
+    cam.capturePhotoOutput = mockOutput
+
+    cam.start()
+
+    XCTAssertTrue(mockOutput.isResponsiveCaptureEnabled)
+  }
+
+  func testStart_leavesResponsiveCaptureDisabledWhenUnsupported() throws {
+    guard #available(iOS 17.0, *) else {
+      throw XCTSkip("isResponsiveCaptureEnabled requires iOS 17.")
+    }
+
+    let configuration = CameraTestUtils.createTestCameraConfiguration()
+    let cam = CameraTestUtils.createTestCamera(configuration)
+
+    let mockOutput = MockCapturePhotoOutput()
+    mockOutput.isResponsiveCaptureSupported = false
+    mockOutput.isResponsiveCaptureEnabled = true
+    cam.capturePhotoOutput = mockOutput
+
+    cam.start()
+
+    XCTAssertFalse(mockOutput.isResponsiveCaptureEnabled)
+  }
 }

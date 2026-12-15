@@ -528,6 +528,15 @@ class MockCameraInfo extends _i1.Mock implements _i3.CameraInfo {
           as _i5.Future<_i3.LiveData<_i2.ZoomState>>);
 
   @override
+  _i5.Future<bool> isZslSupported() =>
+      (super.noSuchMethod(
+            Invocation.method(#isZslSupported, []),
+            returnValue: _i5.Future<bool>.value(false),
+            returnValueForMissingStub: _i5.Future<bool>.value(false),
+          )
+          as _i5.Future<bool>);
+
+  @override
   _i3.CameraInfo pigeon_copy() =>
       (super.noSuchMethod(
             Invocation.method(#pigeon_copy, []),
@@ -1479,14 +1488,16 @@ class MockImageCapture extends _i1.Mock implements _i2.ImageCapture {
     _i2.SystemServicesManager? systemServicesManager,
     double? latitude,
     double? longitude,
-    int? rotationDegrees,
-  ) =>
+    int? rotationDegrees, [
+    int? captureId,
+  ]) =>
       (super.noSuchMethod(
             Invocation.method(#takePictureWithMetadata, [
               systemServicesManager,
               latitude,
               longitude,
               rotationDegrees,
+              captureId,
             ]),
             returnValue: _i5.Future<String>.value(
               _i6.dummyValue<String>(
@@ -1496,6 +1507,7 @@ class MockImageCapture extends _i1.Mock implements _i2.ImageCapture {
                   latitude,
                   longitude,
                   rotationDegrees,
+                  captureId,
                 ]),
               ),
             ),
@@ -1507,6 +1519,7 @@ class MockImageCapture extends _i1.Mock implements _i2.ImageCapture {
                   latitude,
                   longitude,
                   rotationDegrees,
+                  captureId,
                 ]),
               ),
             ),

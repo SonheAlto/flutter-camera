@@ -2199,6 +2199,9 @@ abstract class PigeonApiCameraInfo(
       pigeon_instance: androidx.camera.core.CameraInfo
   ): io.flutter.plugins.camerax.LiveDataProxyApi.LiveDataWrapper
 
+  /** Hauseful patch: whether zero-shutter-lag capture is supported by this camera. */
+  abstract fun isZslSupported(pigeon_instance: androidx.camera.core.CameraInfo): Boolean
+
   companion object {
     @Suppress("LocalVariableName")
     fun setUpMessageHandlers(binaryMessenger: BinaryMessenger, api: PigeonApiCameraInfo?) {
@@ -2238,6 +2241,28 @@ abstract class PigeonApiCameraInfo(
             val wrapped: List<Any?> =
                 try {
                   listOf(api.getZoomState(pigeon_instanceArg))
+                } catch (exception: Throwable) {
+                  CameraXLibraryPigeonUtils.wrapError(exception)
+                }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel =
+            BasicMessageChannel<Any?>(
+                binaryMessenger,
+                "dev.flutter.pigeon.camera_android_camerax.CameraInfo.isZslSupported",
+                codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val pigeon_instanceArg = args[0] as androidx.camera.core.CameraInfo
+            val wrapped: List<Any?> =
+                try {
+                  listOf(api.isZslSupported(pigeon_instanceArg))
                 } catch (exception: Throwable) {
                   CameraXLibraryPigeonUtils.wrapError(exception)
                 }
@@ -4248,7 +4273,8 @@ abstract class PigeonApiImageCapture(
       resolutionSelector: androidx.camera.core.resolutionselector.ResolutionSelector?,
       targetRotation: Long?,
       flashMode: CameraXFlashMode?,
-      jpegQuality: Long?
+      jpegQuality: Long?,
+      useZeroShutterLag: Boolean?
   ): androidx.camera.core.ImageCapture
 
   abstract fun resolutionSelector(
@@ -4278,6 +4304,7 @@ abstract class PigeonApiImageCapture(
       latitude: Double?,
       longitude: Double?,
       rotationDegrees: Long,
+      captureId: Long?,
       callback: (Result<String>) -> Unit
   )
 
@@ -4303,12 +4330,19 @@ abstract class PigeonApiImageCapture(
             val targetRotationArg = args[2] as Long?
             val flashModeArg = args[3] as CameraXFlashMode?
             val jpegQualityArg = args[4] as Long?
+            val useZeroShutterLagArg = args[5] as Boolean?
             val wrapped: List<Any?> =
                 try {
-                  api.pigeonRegistrar.instanceManager.addDartCreatedInstance(
-                      api.pigeon_defaultConstructor(
-                          resolutionSelectorArg, targetRotationArg, flashModeArg, jpegQualityArg),
-                      pigeon_identifierArg)
+                  api.pigeon_defaultConstructor(
+                          resolutionSelectorArg,
+                          targetRotationArg,
+                          flashModeArg,
+                          jpegQualityArg,
+                          useZeroShutterLagArg)
+                      .let {
+                        api.pigeonRegistrar.instanceManager.addDartCreatedInstance(
+                            it, pigeon_identifierArg)
+                      }
                   listOf(null)
                 } catch (exception: Throwable) {
                   CameraXLibraryPigeonUtils.wrapError(exception)
@@ -4383,12 +4417,14 @@ abstract class PigeonApiImageCapture(
             val latitudeArg = args[2] as Double?
             val longitudeArg = args[3] as Double?
             val rotationDegreesArg = args[4] as Long
+            val captureIdArg = args[5] as Long?
             api.takePictureWithMetadata(
                 pigeon_instanceArg,
                 systemServicesManagerArg,
                 latitudeArg,
                 longitudeArg,
-                rotationDegreesArg) { result: Result<String> ->
+                rotationDegreesArg,
+                captureIdArg) { result: Result<String> ->
                   val error = result.exceptionOrNull()
                   if (error != null) {
                     reply.reply(CameraXLibraryPigeonUtils.wrapError(error))
@@ -4460,6 +4496,46 @@ abstract class PigeonApiImageCapture(
         } else {
           callback(Result.failure(CameraXLibraryPigeonUtils.createConnectionError(channelName)))
         }
+      }
+    }
+  }
+
+  /**
+   * Hauseful patch: notifies Dart when CameraX starts capturing the frame for [captureId].
+   */
+  fun onCaptureStarted(
+      pigeon_instanceArg: androidx.camera.core.ImageCapture,
+      captureIdArg: Long,
+      callback: (Result<Unit>) -> Unit
+  ) {
+    if (pigeonRegistrar.ignoreCallsToDart) {
+      callback(
+          Result.failure(
+              CameraXError("ignore-calls-error", "Calls to Dart are being ignored.", "")))
+      return
+    } else if (!pigeonRegistrar.instanceManager.containsInstance(pigeon_instanceArg)) {
+      callback(
+          Result.failure(
+              CameraXError(
+                  "missing-instance-error",
+                  "Callback to `ImageCapture.onCaptureStarted` failed because native instance was not in the instance manager.",
+                  "")))
+      return
+    }
+    val binaryMessenger = pigeonRegistrar.binaryMessenger
+    val codec = pigeonRegistrar.codec
+    val channelName =
+        "dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(pigeon_instanceArg, captureIdArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(CameraXError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(CameraXLibraryPigeonUtils.createConnectionError(channelName)))
       }
     }
   }

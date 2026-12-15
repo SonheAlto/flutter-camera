@@ -845,7 +845,7 @@ protocol CameraApi {
   /// file.
   func takePictureWithOptions(
     maxLongSide: Int64?, jpegQuality: Int64, rotationDegrees: Int64, latitude: Double?,
-    longitude: Double?, completion: @escaping (Result<String, Error>) -> Void)
+    longitude: Double?, captureId: Int64?, completion: @escaping (Result<String, Error>) -> Void)
   /// Does any preprocessing necessary before beginning to record video.
   func prepareForVideoRecording(completion: @escaping (Result<Void, Error>) -> Void)
   /// Begins recording video, optionally enabling streaming to Dart at the same
@@ -1128,9 +1128,11 @@ class CameraApiSetup {
         let rotationDegreesArg = args[2] as! Int64
         let latitudeArg: Double? = nilOrValue(args[3])
         let longitudeArg: Double? = nilOrValue(args[4])
+        let captureIdArg: Int64? = nilOrValue(args[5])
         api.takePictureWithOptions(
           maxLongSide: maxLongSideArg, jpegQuality: jpegQualityArg,
-          rotationDegrees: rotationDegreesArg, latitude: latitudeArg, longitude: longitudeArg
+          rotationDegrees: rotationDegreesArg, latitude: latitudeArg, longitude: longitudeArg,
+          captureId: captureIdArg
         ) { result in
           switch result {
           case .success(let res):
@@ -1724,6 +1726,10 @@ protocol CameraEventApiProtocol {
   /// This should be used for errors that occur outside of the context of
   /// handling a specific HostApi call, such as during streaming.
   func error(message messageArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// Hauseful patch: called when the native camera starts capturing a photo
+  /// requested with `captureIdArg`.
+  func captureStarted(
+    captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class CameraEventApi: CameraEventApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -1770,6 +1776,30 @@ class CameraEventApi: CameraEventApiProtocol {
     let channel = FlutterBasicMessageChannel(
       name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([messageArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  /// Hauseful patch: called when the native camera starts capturing a photo
+  /// requested with `captureIdArg`.
+  func captureStarted(
+    captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void
+  ) {
+    let channelName: String =
+      "dev.flutter.pigeon.camera_avfoundation.CameraEventApi.captureStarted\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(
+      name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([captureIdArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

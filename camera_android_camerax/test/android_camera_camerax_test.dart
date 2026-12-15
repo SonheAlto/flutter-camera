@@ -198,6 +198,8 @@ void main() {
           CameraXFlashMode? flashMode,
           ResolutionSelector? resolutionSelector,
           int? jpegQuality,
+          bool? useZeroShutterLag,
+          void Function(ImageCapture, int)? onCaptureStarted,
         }) {
           final mockImageCapture = MockImageCapture();
           when(
@@ -632,6 +634,8 @@ void main() {
             CameraXFlashMode? flashMode,
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
+            bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -1326,6 +1330,8 @@ void main() {
             CameraXFlashMode? flashMode,
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
+            bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -1825,6 +1831,8 @@ void main() {
             CameraXFlashMode? flashMode,
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
+            bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -2250,6 +2258,8 @@ void main() {
           CameraXFlashMode? flashMode,
           ResolutionSelector? resolutionSelector,
           int? jpegQuality,
+          bool? useZeroShutterLag,
+          void Function(ImageCapture, int)? onCaptureStarted,
         }) => mockImageCapture;
     PigeonOverrides.recorder_new =
         ({
@@ -3420,6 +3430,8 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? targetRotation,
             int? jpegQuality,
+            bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -3684,6 +3696,8 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? targetRotation,
             int? jpegQuality,
+            bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -3969,6 +3983,8 @@ void main() {
               CameraXFlashMode? flashMode,
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
+              bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) {
               capturedJpegQuality = jpegQuality;
               return MockImageCapture();
@@ -4033,6 +4049,7 @@ void main() {
             -23.5,
             -46.6,
             -90,
+            null,
           ),
         ).thenAnswer((_) async => testPicturePath);
 
@@ -4052,6 +4069,215 @@ void main() {
             <UseCase>[camera.imageCapture!],
           ),
         );
+      },
+    );
+
+    // Hauseful patch: shot-to-shot optimizations & shutter-started callback.
+    test(
+      'skips redundant isBound checks across consecutive captures and resets on dispose',
+      () async {
+        final camera = AndroidCameraCameraX();
+        final mockProcessCameraProvider = setUpCameraCreation(camera);
+        final mockImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
+            }) => mockImageCapture;
+
+        when(
+          mockProcessCameraProvider.isBound(mockImageCapture),
+        ).thenAnswer((_) async => false);
+        when(
+          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
+        ).thenAnswer((_) async => '/tmp/cap.jpg');
+
+        final int cameraId = await camera.createCamera(
+          testCameraDescription,
+          ResolutionPreset.high,
+        );
+        camera.captureOrientationLocked = true;
+        await camera.initializeCamera(cameraId);
+        await camera.takePictureWithMetadata(cameraId, PhotoCaptureMetadata());
+        await camera.takePictureWithMetadata(cameraId, PhotoCaptureMetadata());
+
+        verifyNever(mockProcessCameraProvider.isBound(mockImageCapture));
+
+        await camera.dispose(cameraId);
+        await camera.takePictureWithMetadata(cameraId, PhotoCaptureMetadata());
+        verify(mockProcessCameraProvider.isBound(mockImageCapture)).called(1);
+      },
+    );
+
+    test(
+      'setFlashMode applies flash changes eagerly and avoids duplicate calls per shot',
+      () async {
+        final camera = AndroidCameraCameraX();
+        final mockProcessCameraProvider = setUpCameraCreation(camera);
+        final mockImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
+            }) => mockImageCapture;
+
+        final int cameraId = await camera.createCamera(
+          testCameraDescription,
+          ResolutionPreset.high,
+        );
+        camera.cameraControl = MockCameraControl();
+        camera.captureOrientationLocked = true;
+
+        when(
+          mockProcessCameraProvider.isBound(mockImageCapture),
+        ).thenAnswer((_) async => true);
+        when(
+          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
+        ).thenAnswer((_) async => '/tmp/cap.jpg');
+
+        await camera.setFlashMode(cameraId, FlashMode.always);
+        await camera.setFlashMode(cameraId, FlashMode.always);
+        verify(
+          mockImageCapture.setFlashMode(CameraXFlashMode.on),
+        ).called(1);
+
+        clearInteractions(mockImageCapture);
+        await camera.takePictureWithMetadata(cameraId, PhotoCaptureMetadata());
+        await camera.takePictureWithMetadata(cameraId, PhotoCaptureMetadata());
+        verifyNever(mockImageCapture.setFlashMode(any));
+      },
+    );
+
+    test(
+      'requests ZSL when CameraInfo supports it and falls back cleanly when binding fails',
+      () async {
+        final camera = AndroidCameraCameraX();
+        final mockProcessCameraProvider = setUpCameraCreation(camera);
+        final mockCamera = MockCamera();
+        final mockCameraInfo = MockCameraInfo();
+        final mockCamera2CameraInfo = MockCamera2CameraInfo();
+
+        PigeonOverrides.camera2CameraInfo_from =
+            ({required dynamic cameraInfo}) => mockCamera2CameraInfo;
+
+        final zslFlags = <bool?>[];
+        final zslImageCapture = MockImageCapture();
+        final fallbackImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
+            }) {
+              zslFlags.add(useZeroShutterLag);
+              return useZeroShutterLag == true
+                  ? zslImageCapture
+                  : fallbackImageCapture;
+            };
+
+        when(mockCameraInfo.lensFacing).thenReturn(LensFacing.back);
+        when(mockCameraInfo.sensorRotationDegrees).thenReturn(90);
+        when(mockCameraInfo.isZslSupported()).thenAnswer((_) async => true);
+        when(
+          mockProcessCameraProvider.getAvailableCameraInfos(),
+        ).thenAnswer((_) async => <CameraInfo>[mockCameraInfo]);
+        when(mockCamera2CameraInfo.getCameraId()).thenAnswer((_) async => '0');
+        when(mockCamera.getCameraInfo()).thenAnswer((_) async => mockCameraInfo);
+        when(
+          mockCameraInfo.getCameraState(),
+        ).thenAnswer((_) async => MockLiveCameraState());
+
+        var bindAttempts = 0;
+        when(mockProcessCameraProvider.bindToLifecycle(any, any)).thenAnswer((
+          Invocation invocation,
+        ) async {
+          bindAttempts++;
+          if (bindAttempts == 1) {
+            throw Exception('ZSL use case combination unsupported');
+          }
+          return mockCamera;
+        });
+
+        final List<CameraDescription> cameras =
+            await camera.availableCameras();
+        final int cameraId = await camera.createCamera(
+          cameras.single,
+          ResolutionPreset.high,
+        );
+        await camera.initializeCamera(cameraId);
+
+        expect(zslFlags, <bool?>[true, false]);
+        expect(camera.imageCapture, same(fallbackImageCapture));
+      },
+    );
+
+    test(
+      'takePictureWithMetadata invokes onCaptureStarted callback matching native captureId',
+      () async {
+        final camera = AndroidCameraCameraX();
+        setUpCameraCreation(camera);
+        late void Function(ImageCapture, int) nativeOnCaptureStarted;
+        final mockImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
+            }) {
+              nativeOnCaptureStarted = onCaptureStarted!;
+              return mockImageCapture;
+            };
+
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        camera.captureOrientationLocked = true;
+        when(
+          camera.processCameraProvider!.isBound(mockImageCapture),
+        ).thenAnswer((_) async => true);
+
+        final completer = Completer<String>();
+        when(
+          mockImageCapture.takePictureWithMetadata(
+            any,
+            any,
+            any,
+            any,
+            any,
+          ),
+        ).thenAnswer((Invocation invocation) {
+          final captureId = invocation.positionalArguments[4] as int?;
+          if (captureId != null) {
+            nativeOnCaptureStarted(mockImageCapture, captureId);
+          }
+          return completer.future;
+        });
+
+        var startedCount = 0;
+        final Future<XFile> future = camera.takePictureWithMetadata(
+          1,
+          PhotoCaptureMetadata(),
+          onCaptureStarted: () => startedCount++,
+        );
+
+        await pumpEventQueue();
+        expect(startedCount, 1);
+
+        completer.complete('/tmp/photo.jpg');
+        final XFile file = await future;
+        expect(file.path, '/tmp/photo.jpg');
       },
     );
   });

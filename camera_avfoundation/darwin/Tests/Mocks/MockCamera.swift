@@ -23,6 +23,8 @@ final class MockCamera: NSObject, Camera {
   var resumeVideoRecordingStub: (() -> Void)?
   var stopVideoRecordingStub: ((@escaping (Result<String, any Error>) -> Void) -> Void)?
   var captureToFileStub: ((@escaping (Result<String, any Error>) -> Void) -> Void)?
+  var captureToFileWithOptionsStub:
+    ((PhotoCaptureOptions?, Int64?, @escaping (Result<String, any Error>) -> Void) -> Void)?
   var setDeviceOrientationStub: ((UIDeviceOrientation) -> Void)?
   var lockCaptureOrientationStub: ((PlatformDeviceOrientation) -> Void)?
   var unlockCaptureOrientationStub: (() -> Void)?
@@ -133,11 +135,17 @@ final class MockCamera: NSObject, Camera {
     captureToFileStub?(completion)
   }
 
-  // Hauseful patch: photo capture options.
+  // Hauseful patch: photo capture options and optional captureId for shutter-start callback.
   func captureToFile(
-    options: PhotoCaptureOptions?, completion: @escaping (Result<String, any Error>) -> Void
+    options: PhotoCaptureOptions?,
+    captureId: Int64?,
+    completion: @escaping (Result<String, any Error>) -> Void
   ) {
-    captureToFileStub?(completion)
+    if let stub = captureToFileWithOptionsStub {
+      stub(options, captureId, completion)
+    } else {
+      captureToFileStub?(completion)
+    }
   }
 
   func lockCaptureOrientation(_ orientation: PlatformDeviceOrientation) {

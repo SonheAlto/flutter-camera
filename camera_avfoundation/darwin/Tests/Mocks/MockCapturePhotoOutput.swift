@@ -13,6 +13,8 @@ final class MockCapturePhotoOutput: NSObject, CapturePhotoOutput {
   var availablePhotoCodecTypes: [AVVideoCodecType] = []
   var isHighResolutionCaptureEnabled = false
   var maxPhotoDimensions = CMVideoDimensions()
+  var isResponsiveCaptureSupported = false
+  var isResponsiveCaptureEnabled = false
   var supportedFlashModes: [AVCaptureDevice.FlashMode] = []
 
   // Stub that is called when the corresponding public method is called.

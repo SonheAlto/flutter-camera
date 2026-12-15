@@ -8,12 +8,15 @@ import android.location.Location;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.camera.core.ExperimentalZeroShutterLag;
 import androidx.camera.core.ImageCapture;
 import androidx.camera.core.ImageCaptureException;
 import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.exifinterface.media.ExifInterface;
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import kotlin.Result;
@@ -29,6 +32,16 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
   static final String TEMPORARY_FILE_NAME = "CAP";
   static final String JPG_FILE_TYPE = ".jpg";
 
+  // Hauseful patch: shared daemon executor reused across captures to avoid
+  // spawning and tearing down a thread pool on every photo.
+  private static final ExecutorService CAPTURE_CALLBACK_EXECUTOR =
+      Executors.newSingleThreadExecutor(
+          runnable -> {
+            final Thread thread = new Thread(runnable, "camerax-image-capture");
+            thread.setDaemon(true);
+            return thread;
+          });
+
   ImageCaptureProxyApi(@NonNull ProxyApiRegistrar pigeonRegistrar) {
     super(pigeonRegistrar);
   }
@@ -41,12 +54,19 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
 
   @NonNull
   @Override
+  @OptIn(markerClass = ExperimentalZeroShutterLag.class)
   public ImageCapture pigeon_defaultConstructor(
       @Nullable ResolutionSelector resolutionSelector,
       @Nullable Long targetRotation,
       @Nullable CameraXFlashMode flashMode,
-      @Nullable Long jpegQuality) {
+      @Nullable Long jpegQuality,
+      @Nullable Boolean useZeroShutterLag) {
     final ImageCapture.Builder builder = new ImageCapture.Builder();
+    // Hauseful patch: use ZSL capture mode when supported, otherwise minimize latency.
+    builder.setCaptureMode(
+        Boolean.TRUE.equals(useZeroShutterLag)
+            ? ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
+            : ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY);
     // Hauseful patch: the JPEG quality of captured photos.
     if (jpegQuality != null) {
       builder.setJpegQuality(jpegQuality.intValue());
@@ -110,8 +130,7 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
     final ImageCapture.OnImageSavedCallback onImageSavedCallback =
         createOnImageSavedCallback(temporaryCaptureFile, systemServicesManager, callback);
 
-    pigeonInstance.takePicture(
-        outputFileOptions, Executors.newSingleThreadExecutor(), onImageSavedCallback);
+    pigeonInstance.takePicture(outputFileOptions, CAPTURE_CALLBACK_EXECUTOR, onImageSavedCallback);
   }
 
   // Hauseful patch: a capture with its metadata written into the photo, so the
@@ -125,6 +144,7 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
       @Nullable Double latitude,
       @Nullable Double longitude,
       long rotationDegrees,
+      @Nullable Long captureId,
       @NonNull Function1<? super Result<String>, Unit> callback) {
     final File outputDir = getPigeonRegistrar().getContext().getCacheDir();
     File temporaryCaptureFile;
@@ -149,28 +169,49 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
             .build();
 
     final File file = temporaryCaptureFile;
-    // The executor runs this capture's callback only, and is shut down by it,
-    // so a burst of photos doesn't leave a thread behind per photo.
-    final ExecutorService executor = Executors.newSingleThreadExecutor();
     final ImageCapture.OnImageSavedCallback onImageSavedCallback =
         new ImageCapture.OnImageSavedCallback() {
           @Override
+          public void onCaptureStarted() {
+            if (captureId == null) {
+              return;
+            }
+            getPigeonRegistrar()
+                .runOnMainThread(
+                    new ProxyApiRegistrar.FlutterMethodRunnable() {
+                      @Override
+                      public void run() {
+                        ImageCaptureProxyApi.this.onCaptureStarted(
+                            pigeonInstance,
+                            captureId,
+                            ResultCompat.asCompatCallback(
+                                result -> {
+                                  if (result.isFailure()) {
+                                    onFailure(
+                                        "ImageCapture.onCaptureStarted",
+                                        Objects.requireNonNull(result.exceptionOrNull()));
+                                  }
+                                  return null;
+                                }));
+                      }
+                    });
+          }
+
+          @Override
           public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
-            executor.shutdown();
             addRotationToExifOrientation(file, rotationDegrees);
             ResultCompat.success(file.getAbsolutePath(), callback);
           }
 
           @Override
           public void onError(@NonNull ImageCaptureException exception) {
-            executor.shutdown();
             systemServicesManager.onCameraError(
                 getImageCaptureExceptionDescription(exception.getImageCaptureError()));
             ResultCompat.failure(exception, callback);
           }
         };
 
-    pigeonInstance.takePicture(outputFileOptions, executor, onImageSavedCallback);
+    pigeonInstance.takePicture(outputFileOptions, CAPTURE_CALLBACK_EXECUTOR, onImageSavedCallback);
   }
 
   /**

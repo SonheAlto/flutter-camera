@@ -161,10 +161,14 @@ abstract class CameraPlatform extends PlatformInterface {
   ///
   /// The photo follows the [setPhotoOutputSettings] in effect, is always a
   /// JPEG, and is written to disk once, already final.
+  ///
+  /// Hauseful patch: optional [onCaptureStarted] callback invoked when the
+  /// native camera actually starts capturing the photo (before disk write).
   Future<XFile> takePictureWithMetadata(
     int cameraId,
-    PhotoCaptureMetadata metadata,
-  ) {
+    PhotoCaptureMetadata metadata, {
+    void Function()? onCaptureStarted,
+  }) {
     throw UnimplementedError('takePictureWithMetadata() is not implemented.');
   }
 

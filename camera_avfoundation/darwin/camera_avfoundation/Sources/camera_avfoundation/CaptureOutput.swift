@@ -60,6 +60,14 @@ protocol CapturePhotoOutput: CaptureOutput {
   @available(iOS 16.0, *)
   var maxPhotoDimensions: CMVideoDimensions { get set }
 
+  /// Hauseful patch: corresponds to `isResponsiveCaptureSupported` of `AVCapturePhotoOutput`
+  @available(iOS 17.0, *)
+  var isResponsiveCaptureSupported: Bool { get }
+
+  /// Hauseful patch: corresponds to `isResponsiveCaptureEnabled` of `AVCapturePhotoOutput`
+  @available(iOS 17.0, *)
+  var isResponsiveCaptureEnabled: Bool { get set }
+
   /// Corresponds to the `supportedFlashModes` property of `AVCapturePhotoOutput`
   var supportedFlashModes: [AVCaptureDevice.FlashMode] { get }
 

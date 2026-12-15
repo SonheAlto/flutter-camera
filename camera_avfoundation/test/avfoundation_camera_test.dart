@@ -386,7 +386,7 @@ void main() {
       () async {
         const stubPath = '/test/path.jpg';
         when(
-          mockApi.takePictureWithOptions(null, 90, 0, null, null),
+          mockApi.takePictureWithOptions(null, 90, 0, null, null, null),
         ).thenAnswer((_) async => stubPath);
 
         final XFile file = await camera.takePictureWithMetadata(
@@ -403,7 +403,7 @@ void main() {
       () async {
         const stubPath = '/test/path.jpg';
         when(
-          mockApi.takePictureWithOptions(1920, 80, -90, -23.5, -46.6),
+          mockApi.takePictureWithOptions(1920, 80, -90, -23.5, -46.6, null),
         ).thenAnswer((_) async => stubPath);
 
         await camera.setPhotoOutputSettings(
@@ -424,6 +424,47 @@ void main() {
     );
 
     test(
+      'Should forward captureId and fire onCaptureStarted when native reports captureStarted',
+      () async {
+        const stubPath = '/test/path.jpg';
+        final completer = Completer<String>();
+        when(
+          mockApi.takePictureWithOptions(
+            any,
+            any,
+            any,
+            any,
+            any,
+            any,
+          ),
+        ).thenAnswer((Invocation invocation) {
+          final captureId = invocation.positionalArguments[5] as int?;
+          if (captureId != null) {
+            camera.hostCameraHandlers[cameraId]!.captureStarted(captureId);
+          }
+          return completer.future;
+        });
+
+        var startedCount = 0;
+        final Future<XFile> future = camera.takePictureWithMetadata(
+          cameraId,
+          PhotoCaptureMetadata(),
+          onCaptureStarted: () => startedCount++,
+        );
+
+        expect(startedCount, 1);
+
+        // Stale or unknown captureIds are ignored safely.
+        camera.hostCameraHandlers[cameraId]!.captureStarted(99999);
+        expect(startedCount, 1);
+
+        completer.complete(stubPath);
+        final XFile file = await future;
+        expect(file.path, stubPath);
+      },
+    );
+
+    test(
       'Should take a plain picture without the photo output settings',
       () async {
         const stubPath = '/test/path.jpg';
@@ -435,7 +476,7 @@ void main() {
         final XFile file = await camera.takePicture(cameraId);
 
         expect(file.path, stubPath);
-        verifyNever(mockApi.takePictureWithOptions(any, any, any, any, any));
+        verifyNever(mockApi.takePictureWithOptions(any, any, any, any, any, any));
       },
     );
 

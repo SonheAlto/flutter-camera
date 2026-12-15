@@ -56,6 +56,12 @@ class AVFoundationCamera extends CameraPlatform {
   @visibleForTesting
   final Map<int, HostCameraMessageHandler> hostCameraHandlers = <int, HostCameraMessageHandler>{};
 
+  /// Hauseful patch: per-capture callbacks keyed by `captureId` for native
+  /// `captureStarted` events.
+  final Map<int, ({int cameraId, void Function() callback})>
+  _captureStartedCallbacks = <int, ({int cameraId, void Function() callback})>{};
+  int _nextCaptureId = 0;
+
   // The stream to receive frames from the native code.
   StreamSubscription<dynamic>? _platformImageStreamSubscription;
 
@@ -112,7 +118,7 @@ class AVFoundationCamera extends CameraPlatform {
   }) async {
     hostCameraHandlers.putIfAbsent(
       cameraId,
-      () => HostCameraMessageHandler(cameraId, cameraEventStreamController),
+      () => _createHostCameraMessageHandler(cameraId),
     );
 
     final completer = Completer<void>();
@@ -134,6 +140,10 @@ class AVFoundationCamera extends CameraPlatform {
 
   @override
   Future<void> dispose(int cameraId) async {
+    _captureStartedCallbacks.removeWhere(
+      (_, ({int cameraId, void Function() callback}) entry) =>
+          entry.cameraId == cameraId,
+    );
     final HostCameraMessageHandler? handler = hostCameraHandlers.remove(cameraId);
     handler?.dispose();
 
@@ -201,16 +211,48 @@ class AVFoundationCamera extends CameraPlatform {
   @override
   Future<XFile> takePictureWithMetadata(
     int cameraId,
-    PhotoCaptureMetadata metadata,
-  ) async {
-    final String path = await _hostApi.takePictureWithOptions(
-      _photoOutputSettings.maxLongSide,
-      _photoOutputSettings.jpegQuality,
-      metadata.rotationDegrees,
-      metadata.latitude,
-      metadata.longitude,
+    PhotoCaptureMetadata metadata, {
+    void Function()? onCaptureStarted,
+  }) async {
+    int? captureId;
+    if (onCaptureStarted != null) {
+      hostCameraHandlers.putIfAbsent(
+        cameraId,
+        () => _createHostCameraMessageHandler(cameraId),
+      );
+      captureId = _nextCaptureId++;
+      _captureStartedCallbacks[captureId] = (
+        cameraId: cameraId,
+        callback: onCaptureStarted,
+      );
+    }
+
+    try {
+      final String path = await _hostApi.takePictureWithOptions(
+        _photoOutputSettings.maxLongSide,
+        _photoOutputSettings.jpegQuality,
+        metadata.rotationDegrees,
+        metadata.latitude,
+        metadata.longitude,
+        captureId,
+      );
+      return XFile(path);
+    } finally {
+      if (captureId != null) {
+        _captureStartedCallbacks.remove(captureId);
+      }
+    }
+  }
+
+  HostCameraMessageHandler _createHostCameraMessageHandler(int cameraId) {
+    final weakThis = WeakReference<AVFoundationCamera>(this);
+    return HostCameraMessageHandler(
+      cameraId,
+      cameraEventStreamController,
+      onCaptureStarted: (int captureId) {
+        weakThis.target?._captureStartedCallbacks.remove(captureId)?.callback();
+      },
     );
-    return XFile(path);
   }
 
   @override
@@ -648,7 +690,11 @@ class HostDeviceMessageHandler implements CameraGlobalEventApi {
 class HostCameraMessageHandler implements CameraEventApi {
   /// Creates a new handler that listens for events from camera [cameraId], and
   /// broadcasts them to [streamController].
-  HostCameraMessageHandler(this.cameraId, this.streamController) {
+  HostCameraMessageHandler(
+    this.cameraId,
+    this.streamController, {
+    void Function(int captureId)? onCaptureStarted,
+  }) : _onCaptureStarted = onCaptureStarted {
     CameraEventApi.setUp(this, messageChannelSuffix: cameraId.toString());
   }
 
@@ -663,6 +709,13 @@ class HostCameraMessageHandler implements CameraEventApi {
   /// The controller used to broadcast camera events coming from the
   /// host platform.
   final StreamController<CameraEvent> streamController;
+
+  final void Function(int captureId)? _onCaptureStarted;
+
+  @override
+  void captureStarted(int captureId) {
+    _onCaptureStarted?.call(captureId);
+  }
 
   @override
   void error(String message) {

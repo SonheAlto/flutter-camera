@@ -902,8 +902,9 @@ class CameraApi {
     int jpegQuality,
     int rotationDegrees,
     double? latitude,
-    double? longitude,
-  ) async {
+    double? longitude, [
+    int? captureId,
+  ]) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.camera_avfoundation.CameraApi.takePictureWithOptions$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -917,6 +918,7 @@ class CameraApi {
       rotationDegrees,
       latitude,
       longitude,
+      captureId,
     ]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
@@ -1386,6 +1388,10 @@ abstract class CameraEventApi {
   /// handling a specific HostApi call, such as during streaming.
   void error(String message);
 
+  /// Hauseful patch: called when the native camera starts capturing a photo
+  /// requested with [captureId].
+  void captureStarted(int captureId);
+
   static void setUp(
     CameraEventApi? api, {
     BinaryMessenger? binaryMessenger,
@@ -1431,6 +1437,31 @@ abstract class CameraEventApi {
           final String arg_message = args[0]! as String;
           try {
             api.error(arg_message);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.camera_avfoundation.CameraEventApi.captureStarted$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final int arg_captureId = args[0]! as int;
+          try {
+            api.captureStarted(arg_captureId);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

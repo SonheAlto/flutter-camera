@@ -29,6 +29,9 @@ class SavePhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
   /// it is written; nil writes the camera's data as is.
   private let options: PhotoCaptureOptions?
 
+  /// Hauseful patch: called as soon as AVFoundation starts capturing the photo.
+  private let onCaptureStarted: (() -> Void)?
+
   /// The path for captured photo file.
   /// Exposed for unit tests to verify the captured photo file path.
   var filePath: String {
@@ -44,11 +47,13 @@ class SavePhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
     path: String,
     ioQueue: DispatchQueue,
     options: PhotoCaptureOptions? = nil,
+    onCaptureStarted: (() -> Void)? = nil,
     completionHandler: @escaping SavePhotoDelegateCompletionHandler
   ) {
     self.path = path
     self.ioQueue = ioQueue
     self.options = options
+    self.onCaptureStarted = onCaptureStarted
     self.completionHandler = completionHandler
     super.init()
   }
@@ -83,6 +88,19 @@ class SavePhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
         strongSelf.completionHandler(nil, error)
       }
     }
+  }
+
+  // Hauseful patch: notify the caller when shutter capture actually starts,
+  // before photo processing and disk write complete.
+  func handleWillCapturePhoto() {
+    onCaptureStarted?()
+  }
+
+  func photoOutput(
+    _ output: AVCapturePhotoOutput,
+    willCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings
+  ) {
+    handleWillCapturePhoto()
   }
 
   func photoOutput(

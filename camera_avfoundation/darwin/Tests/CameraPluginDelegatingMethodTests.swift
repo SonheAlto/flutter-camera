@@ -519,6 +519,46 @@ final class CameraPluginDelegatingMethodTests: XCTestCase {
     XCTAssertTrue(captureToFileCalled)
   }
 
+  // Hauseful patch: forwards options and captureId from Pigeon to Camera.
+  func testTakePictureWithOptions_forwardsOptionsAndCaptureIdToCamera() {
+    let (cameraPlugin, mockCamera) = createCameraPlugin()
+    let expectation = expectation(description: "Call completed")
+
+    var capturedOptions: PhotoCaptureOptions?
+    var capturedId: Int64?
+    mockCamera.captureToFileWithOptionsStub = { options, captureId, completion in
+      capturedOptions = options
+      capturedId = captureId
+      completion(.success("/tmp/photo.jpg"))
+    }
+
+    cameraPlugin.takePictureWithOptions(
+      maxLongSide: 1920,
+      jpegQuality: 90,
+      rotationDegrees: 90,
+      latitude: -23.5,
+      longitude: -46.6,
+      captureId: 12
+    ) { result in
+      switch result {
+      case .success(let path):
+        XCTAssertEqual(path, "/tmp/photo.jpg")
+      case .failure:
+        XCTFail("Unexpected error")
+      }
+      expectation.fulfill()
+    }
+
+    waitForExpectations(timeout: 30, handler: nil)
+
+    XCTAssertEqual(capturedOptions?.maxLongSide, 1920)
+    XCTAssertEqual(capturedOptions?.jpegQuality, 90)
+    XCTAssertEqual(capturedOptions?.rotationDegrees, 90)
+    XCTAssertEqual(capturedOptions?.latitude, -23.5)
+    XCTAssertEqual(capturedOptions?.longitude, -46.6)
+    XCTAssertEqual(capturedId, 12)
+  }
+
   func testUpdateDescriptionWhileRecording_callsCameraSetDescriptionWhileRecording() {
     let (cameraPlugin, mockCamera) = createCameraPlugin()
     let expectation = expectation(description: "Call completed")

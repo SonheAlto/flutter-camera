@@ -585,6 +585,7 @@ final class DefaultCamera: NSObject, Camera {
 
   func start() {
     configureMaxPhotoDimensions()
+    configureResponsiveCapture()
 
     videoCaptureSession.startRunning()
     audioCaptureSession.startRunning()
@@ -604,6 +605,15 @@ final class DefaultCamera: NSObject, Camera {
       }
     } else {
       capturePhotoOutput.isHighResolutionCaptureEnabled = true
+    }
+  }
+
+  /// Hauseful patch: enables AVFoundation's zero-quality-loss responsive
+  /// capture pipeline on iOS 17+ when supported by the current session config.
+  private func configureResponsiveCapture() {
+    if #available(iOS 17.0, *) {
+      capturePhotoOutput.isResponsiveCaptureEnabled =
+        capturePhotoOutput.isResponsiveCaptureSupported
     }
   }
 
@@ -812,14 +822,17 @@ final class DefaultCamera: NSObject, Camera {
   }
 
   func captureToFile(completion: @escaping (Result<String, any Error>) -> Void) {
-    captureToFile(options: nil, completion: completion)
+    captureToFile(options: nil, captureId: nil, completion: completion)
   }
 
   // Hauseful patch: `options` sets the photo's JPEG quality here and its size
   // and metadata in `SavePhotoDelegate`, before it is written. A photo taken
-  // with options is always JPEG.
+  // with options is always JPEG. When `captureId` is provided, `dartAPI` is
+  // notified as soon as `willCapturePhotoFor` runs.
   func captureToFile(
-    options: PhotoCaptureOptions?, completion: @escaping (Result<String, any Error>) -> Void
+    options: PhotoCaptureOptions?,
+    captureId: Int64?,
+    completion: @escaping (Result<String, any Error>) -> Void
   ) {
     var settings = AVCapturePhotoSettings()
 
@@ -869,10 +882,21 @@ final class DefaultCamera: NSObject, Camera {
       return
     }
 
+    let onCaptureStarted: (() -> Void)? = captureId.map { id in
+      { [weak self] in
+        ensureToRunOnMainQueue { [weak self] in
+          self?.dartAPI?.captureStarted(captureId: id) { _ in
+            // Ignore any errors, as this is just a best-effort shutter signal.
+          }
+        }
+      }
+    }
+
     let savePhotoDelegate = SavePhotoDelegate(
       path: path,
       ioQueue: photoIOQueue,
       options: options,
+      onCaptureStarted: onCaptureStarted,
       completionHandler: { [weak self] path, error in
         guard let strongSelf = self else { return }
 
@@ -1331,6 +1355,7 @@ final class DefaultCamera: NSObject, Camera {
     videoCaptureSession.commitConfiguration()
 
     configureMaxPhotoDimensions()
+    configureResponsiveCapture()
 
     completion(.success(()))
   }
