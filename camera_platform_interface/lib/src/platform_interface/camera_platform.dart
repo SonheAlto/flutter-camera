@@ -162,10 +162,12 @@ abstract class CameraPlatform extends PlatformInterface {
   /// The photo follows the [setPhotoOutputSettings] in effect, is always a
   /// JPEG, and is written to disk once, already final.
   ///
-  /// Hauseful patch: optional [onPhotoCaptured] callback invoked once the
-  /// sensor has finished capturing the photo (`didCapturePhotoFor` on iOS,
-  /// before post-processing/disk I/O; on Android CameraX it runs after
-  /// `onImageSaved` completes).
+  /// Hauseful patch: optional [onPhotoCaptured] callback invoked at most once:
+  /// guaranteed to run once before the returned [Future] completes with success
+  /// (when `didCapturePhotoFor` fires on iOS — or right before returning if the
+  /// result arrives ahead of the event channel — and after `onImageSaved`
+  /// completes on Android). It is not invoked if capture fails before sensor
+  /// capture finishes or if the camera is disposed while waiting.
   Future<XFile> takePictureWithMetadata(
     int cameraId,
     PhotoCaptureMetadata metadata, {

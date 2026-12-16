@@ -129,6 +129,7 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
     final ImageCapture.OnImageSavedCallback onImageSavedCallback =
         createOnImageSavedCallback(temporaryCaptureFile, systemServicesManager, callback);
 
+    // Hauseful patch: reuse shared daemon executor instead of allocating one per photo.
     pigeonInstance.takePicture(outputFileOptions, CAPTURE_CALLBACK_EXECUTOR, onImageSavedCallback);
   }
 
@@ -183,6 +184,7 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
           }
         };
 
+    // Hauseful patch: reuse shared daemon executor instead of allocating one per photo.
     pigeonInstance.takePicture(outputFileOptions, CAPTURE_CALLBACK_EXECUTOR, onImageSavedCallback);
   }
 

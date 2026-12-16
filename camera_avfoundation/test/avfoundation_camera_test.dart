@@ -460,7 +460,51 @@ void main() {
 
         completer.complete(stubPath);
         final XFile file = await future;
+        expect(capturedCount, 1);
         expect(file.path, stubPath);
+      },
+    );
+
+    test(
+      'Should still invoke onPhotoCaptured once before completing if result arrives before photoCaptured event',
+      () async {
+        const stubPath = '/test/path.jpg';
+        when(
+          mockApi.takePictureWithOptions(any, any, any, any, any, any),
+        ).thenAnswer((_) async => stubPath);
+
+        var capturedCount = 0;
+        final XFile file = await camera.takePictureWithMetadata(
+          cameraId,
+          PhotoCaptureMetadata(),
+          onPhotoCaptured: () => capturedCount++,
+        );
+
+        expect(capturedCount, 1);
+        expect(file.path, stubPath);
+      },
+    );
+
+    test(
+      'Should not invoke onPhotoCaptured when takePictureWithOptions fails before photoCaptured fires',
+      () async {
+        when(
+          mockApi.takePictureWithOptions(any, any, any, any, any, any),
+        ).thenAnswer(
+          (_) async => throw PlatformException(code: 'err', message: 'failed'),
+        );
+
+        var capturedCount = 0;
+        await expectLater(
+          () => camera.takePictureWithMetadata(
+            cameraId,
+            PhotoCaptureMetadata(),
+            onPhotoCaptured: () => capturedCount++,
+          ),
+          throwsA(isA<PlatformException>()),
+        );
+
+        expect(capturedCount, 0);
       },
     );
 

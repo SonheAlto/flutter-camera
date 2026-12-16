@@ -4146,10 +4146,106 @@ void main() {
     );
 
     test(
-      'requests ZSL when CameraInfo supports it and falls back cleanly when binding fails',
+      'invalidates cached ImageCapture binding when capture fails so next capture re-checks isBound',
       () async {
         final camera = AndroidCameraCameraX();
         final mockProcessCameraProvider = setUpCameraCreation(camera);
+        final mockImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+            }) => mockImageCapture;
+
+        when(
+          mockProcessCameraProvider.isBound(mockImageCapture),
+        ).thenAnswer((_) async => true);
+
+        var attempts = 0;
+        when(
+          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+        ).thenAnswer((_) async {
+          attempts++;
+          if (attempts == 1) {
+            throw Exception('use case unbound');
+          }
+          return '/tmp/cap.jpg';
+        });
+
+        final int cameraId = await camera.createCamera(
+          testCameraDescription,
+          ResolutionPreset.high,
+        );
+        camera.captureOrientationLocked = true;
+        await camera.initializeCamera(cameraId);
+
+        await expectLater(
+          () => camera.takePictureWithMetadata(cameraId, PhotoCaptureMetadata()),
+          throwsException,
+        );
+        verifyNever(mockProcessCameraProvider.isBound(mockImageCapture));
+
+        final XFile file = await camera.takePictureWithMetadata(
+          cameraId,
+          PhotoCaptureMetadata(),
+        );
+        expect(file.path, '/tmp/cap.jpg');
+        verify(mockProcessCameraProvider.isBound(mockImageCapture)).called(1);
+      },
+    );
+
+    test(
+      'does not request ZSL by default even when CameraInfo supports it',
+      () async {
+        final camera = AndroidCameraCameraX();
+        final mockProcessCameraProvider = setUpCameraCreation(camera);
+        final mockCameraInfo = MockCameraInfo();
+        final mockCamera2CameraInfo = MockCamera2CameraInfo();
+
+        PigeonOverrides.camera2CameraInfo_from =
+            ({required dynamic cameraInfo}) => mockCamera2CameraInfo;
+
+        bool? requestedZsl;
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+            }) {
+              requestedZsl = useZeroShutterLag;
+              return MockImageCapture();
+            };
+
+        when(mockCameraInfo.lensFacing).thenReturn(LensFacing.back);
+        when(mockCameraInfo.sensorRotationDegrees).thenReturn(90);
+        when(mockCameraInfo.isZslSupported()).thenAnswer((_) async => true);
+        when(
+          mockProcessCameraProvider.getAvailableCameraInfos(),
+        ).thenAnswer((_) async => <CameraInfo>[mockCameraInfo]);
+        when(mockCamera2CameraInfo.getCameraId()).thenAnswer((_) async => '0');
+
+        final List<CameraDescription> cameras =
+            await camera.availableCameras();
+        await camera.createCamera(cameras.single, ResolutionPreset.high);
+
+        expect(requestedZsl, isFalse);
+        verifyNever(mockCameraInfo.isZslSupported());
+      },
+    );
+
+    test(
+      'requests ZSL when preferZeroShutterLag is enabled and CameraInfo supports it, falling back cleanly on PlatformException',
+      () async {
+        final camera = AndroidCameraCameraX();
+        final mockProcessCameraProvider = setUpCameraCreation(camera);
+        await camera.setPhotoOutputSettings(
+          PhotoOutputSettings(preferZeroShutterLag: true),
+        );
         final mockCamera = MockCamera();
         final mockCameraInfo = MockCameraInfo();
         final mockCamera2CameraInfo = MockCamera2CameraInfo();
@@ -4192,7 +4288,10 @@ void main() {
         ) async {
           bindAttempts++;
           if (bindAttempts == 1) {
-            throw Exception('ZSL use case combination unsupported');
+            throw PlatformException(
+              code: 'bind_failed',
+              message: 'ZSL use case combination unsupported',
+            );
           }
           return mockCamera;
         });

@@ -442,14 +442,16 @@ class AndroidCameraCameraX extends CameraPlatform {
 
     // Configure ImageCapture instance.
     // Hauseful patch: photos get their own size, bounded by the photo output
-    // settings' longest side, their JPEG quality, and ZSL when supported.
+    // settings' longest side, their JPEG quality, and opt-in ZSL when supported.
     _photoResolutionSelector = _getPhotoResolutionSelector(
       mediaSettings?.resolutionPreset,
       _presetResolutionSelector,
       _photoOutputSettings.maxLongSide,
     );
     _usingZeroShutterLag =
-        chosenCameraInfo != null && await chosenCameraInfo.isZslSupported();
+        _photoOutputSettings.preferZeroShutterLag &&
+        chosenCameraInfo != null &&
+        await chosenCameraInfo.isZslSupported();
     final int targetRotation =
         await deviceOrientationManager.getDefaultDisplayRotation();
     imageCapture = _buildImageCapture(
@@ -531,7 +533,7 @@ class AndroidCameraCameraX extends CameraPlatform {
         cameraSelector!,
         <UseCase>[preview!, imageCapture!, imageAnalysis!],
       );
-    } catch (_) {
+    } on PlatformException {
       if (!_usingZeroShutterLag) {
         rethrow;
       }
@@ -1137,12 +1139,19 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// Captures an image using the camera with ID [cameraId] and returns the file where it was saved.
   @override
   Future<XFile> takePicture(int cameraId) async {
+    // Hauseful patch: reuse cached binding, flash-mode sync, and invalidate
+    // the binding cache if CameraX reports an error after self-unbinding.
     await _prepareImageCaptureForShot(cameraId);
 
-    final String picturePath = await imageCapture!.takePicture(
-      systemServicesManager,
-    );
-    return XFile(picturePath);
+    try {
+      final String picturePath = await imageCapture!.takePicture(
+        systemServicesManager,
+      );
+      return XFile(picturePath);
+    } catch (_) {
+      _boundImageCapture = null;
+      rethrow;
+    }
   }
 
   /// Hauseful patch: sets how photos are produced. Applies to the cameras
@@ -1167,14 +1176,19 @@ class AndroidCameraCameraX extends CameraPlatform {
   }) async {
     await _prepareImageCaptureForShot(cameraId);
 
-    final String picturePath = await imageCapture!.takePictureWithMetadata(
-      systemServicesManager,
-      metadata.latitude,
-      metadata.longitude,
-      metadata.rotationDegrees,
-    );
-    onPhotoCaptured?.call();
-    return XFile(picturePath);
+    try {
+      final String picturePath = await imageCapture!.takePictureWithMetadata(
+        systemServicesManager,
+        metadata.latitude,
+        metadata.longitude,
+        metadata.rotationDegrees,
+      );
+      onPhotoCaptured?.call();
+      return XFile(picturePath);
+    } catch (_) {
+      _boundImageCapture = null;
+      rethrow;
+    }
   }
 
   ImageCapture _buildImageCapture({
@@ -1263,10 +1277,15 @@ class AndroidCameraCameraX extends CameraPlatform {
         _currentFlashMode = CameraXFlashMode.on;
       case FlashMode.torch:
         _currentFlashMode = null;
-        if (!torchEnabled) {
-          await _enableTorchMode(true);
-          torchEnabled = true;
+        if (torchEnabled) {
+          // Hauseful patch: keep ImageCapture flash mode synced even on redundant torch calls.
+          await _syncImageCaptureFlashMode();
+          // Torch mode enabled already.
+          return;
         }
+
+        await _enableTorchMode(true);
+        torchEnabled = true;
     }
 
     // Hauseful patch: apply flash mode changes to ImageCapture immediately so
@@ -1323,7 +1342,7 @@ class AndroidCameraCameraX extends CameraPlatform {
 
     try {
       await _bindUseCaseToLifecycle(videoCapture!, options.cameraId);
-    } catch (_) {
+    } on PlatformException {
       if (!_usingZeroShutterLag || imageCapture == null) {
         rethrow;
       }

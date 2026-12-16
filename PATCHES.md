@@ -134,13 +134,14 @@ An app that takes hundreds of photos in a row shouldn't have to read each one ba
 Reduce per-shot latency on Android and iOS without degrading photo quality, and expose an iOS sensor-captured signal so apps can dismiss the dark capture overlay once exposure completes rather than waiting for post-processing and disk I/O (while keeping a strict in-flight limit in the app).
 
 **API** (`camera_platform_interface`):
-- `CameraPlatform.takePictureWithMetadata(cameraId, metadata, {void Function()? onPhotoCaptured})`: adds an optional `onPhotoCaptured` callback fired once the sensor finishes capturing the frame (`didCapturePhotoFor` on iOS, before in-memory JPEG processing and atomic disk write; on Android CameraX it runs after `onImageSaved` completes).
+- `PhotoOutputSettings(..., bool preferZeroShutterLag = false)`: adds an opt-in `preferZeroShutterLag` flag (default `false` so CameraX preserves upstream defaults unless the caller explicitly requests ZSL; ignored on iOS).
+- `CameraPlatform.takePictureWithMetadata(cameraId, metadata, {void Function()? onPhotoCaptured})`: adds an optional `onPhotoCaptured` callback invoked at most once — guaranteed once before the returned `Future` completes with success (`didCapturePhotoFor` on iOS, or right before returning if the result arrives ahead of the event channel; after `onImageSaved` completes on Android), and not invoked on error before capture or after `dispose`.
 
 **Android** (`camera_android_camerax`):
 - `android_camera_camerax.dart`:
-  - Caches the bound `ImageCapture` instance (`_boundImageCapture`) and clears it on `unbindAll`/`dispose`/unbind so consecutive shots skip redundant `ProcessCameraProvider.isBound` Pigeon round-trips.
+  - Caches the bound `ImageCapture` instance (`_boundImageCapture`) and clears it on `unbindAll`/`dispose`/unbind or if capture throws, so consecutive shots skip redundant `ProcessCameraProvider.isBound` Pigeon round-trips while still recovering if CameraX self-unbinds.
   - Applies `imageCapture.setFlashMode` immediately inside `setFlashMode` and tracks `_appliedFlashImageCapture` / `_appliedImageCaptureFlashMode`, skipping redundant `setFlashMode` Pigeon calls before each shot.
-  - Queries `CameraInfo.isZslSupported()` when creating a camera and passes `useZeroShutterLag: true` to `ImageCapture` (`CAPTURE_MODE_ZERO_SHUTTER_LAG`), falling back automatically to `CAPTURE_MODE_MINIMIZE_LATENCY` (`useZeroShutterLag: false`) if `bindToLifecycle` fails during `initializeCamera` or `startVideoCapturing`.
+  - Queries `CameraInfo.isZslSupported()` only when `PhotoOutputSettings.preferZeroShutterLag` is `true` and passes `useZeroShutterLag: true` to `ImageCapture` (`CAPTURE_MODE_ZERO_SHUTTER_LAG`), falling back automatically on `PlatformException` to `CAPTURE_MODE_MINIMIZE_LATENCY` (`useZeroShutterLag: false`) if `bindToLifecycle` fails during `initializeCamera` or `startVideoCapturing`.
   - Waits for `onImageSaved` (the `takePictureWithMetadata` Future completing) before calling `onPhotoCaptured`; it intentionally does not release early on `OnImageSavedCallback.onCaptureStarted()`.
 - `CameraInfoProxyApi.java` & `ImageCaptureProxyApi.java`:
   - Adds `CameraInfo.isZslSupported()` (opted into `ExperimentalZeroShutterLag`).
@@ -150,7 +151,7 @@ Reduce per-shot latency on Android and iOS without degrading photo quality, and 
 
 **iOS** (`camera_avfoundation`):
 - `DefaultCamera.swift` / `CaptureOutput.swift`: under `if #available(iOS 17.0, *)`, enables `capturePhotoOutput.isResponsiveCaptureEnabled` in `start()` and `setDescriptionWhileRecording()` whenever `isResponsiveCaptureSupported` is `true` (preserving photo quality — `photoQualityPrioritization` is never lowered to `.speed` and `isFastCapturePrioritizationEnabled` stays off).
-- `SavePhotoDelegate.swift`, `Camera.swift`, `DefaultCamera.swift`, `CameraPlugin.swift`, `avfoundation_camera.dart`: adds `captureId` to `CameraApi.takePictureWithOptions` and `photoCaptured(captureId)` to `CameraEventApi`. `SavePhotoDelegate.photoOutput(_:didCapturePhotoFor:)` triggers `onPhotoCaptured`, which dispatches `dartAPI?.photoCaptured(captureId:)` on the main queue and invokes `onPhotoCaptured` in `AVFoundationCamera` (after sensor exposure completes, before post-processing and disk I/O).
+- `SavePhotoDelegate.swift`, `Camera.swift`, `DefaultCamera.swift`, `CameraPlugin.swift`, `avfoundation_camera.dart`: adds `captureId` to `CameraApi.takePictureWithOptions` and `photoCaptured(captureId)` to `CameraEventApi`. `SavePhotoDelegate.photoOutput(_:didCapturePhotoFor:)` triggers `onPhotoCaptured`, which dispatches `dartAPI?.photoCaptured(captureId:)` on the main queue and invokes `onPhotoCaptured` in `AVFoundationCamera` (after sensor exposure completes, before post-processing and disk I/O), with a post-`await` fallback on success so the callback still runs once even if the host result returns ahead of `CameraEventApi`.
 - Pigeon bindings: updated `pigeons/messages.dart`, `lib/src/messages.g.dart`, and `Messages.swift` in lockstep.
 
 **Tests:**

@@ -236,6 +236,11 @@ class AVFoundationCamera extends CameraPlatform {
         metadata.longitude,
         captureId,
       );
+      // Hauseful patch: guarantee onPhotoCaptured runs once before success even
+      // if the result returns ahead of the separate CameraEventApi channel.
+      if (captureId != null) {
+        _photoCapturedCallbacks.remove(captureId)?.callback();
+      }
       return XFile(path);
     } finally {
       if (captureId != null) {
