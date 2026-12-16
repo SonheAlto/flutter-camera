@@ -71,4 +71,25 @@ final class CameraStartTests: XCTestCase {
 
     XCTAssertFalse(mockOutput.isResponsiveCaptureEnabled)
   }
+
+  // Hauseful patch: switching cameras while recording keeps responsive capture.
+  func testSetDescriptionWhileRecording_enablesResponsiveCaptureWhenSupported() throws {
+    guard #available(iOS 17.0, *) else {
+      throw XCTSkip("isResponsiveCaptureEnabled requires iOS 17.")
+    }
+
+    let cam = CameraTestUtils.createCameraWithCaptureSessionQueue(DispatchQueue(label: "testing"))
+    cam.startVideoRecording(completion: { _ in }, messengerForStreaming: nil)
+
+    let mockOutput = MockCapturePhotoOutput()
+    mockOutput.isResponsiveCaptureSupported = true
+    cam.capturePhotoOutput = mockOutput
+
+    var results: [Result<Void, any Error>] = []
+    cam.setDescriptionWhileRecording("other_camera") { results.append($0) }
+
+    XCTAssertEqual(results.count, 1)
+    XCTAssertNoThrow(try results.first?.get())
+    XCTAssertTrue(mockOutput.isResponsiveCaptureEnabled)
+  }
 }

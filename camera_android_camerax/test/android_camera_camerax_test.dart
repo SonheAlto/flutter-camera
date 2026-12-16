@@ -9,6 +9,8 @@ import 'package:async/async.dart';
 import 'package:camera_android_camerax/camera_android_camerax.dart';
 import 'package:camera_android_camerax/src/camerax_library.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
+import 'package:flutter/foundation.dart'
+    show FlutterError, FlutterErrorDetails, FlutterExceptionHandler;
 import 'package:flutter/services.dart'
     show DeviceOrientation, PlatformException, Uint8List;
 import 'package:flutter_test/flutter_test.dart';
@@ -4388,6 +4390,260 @@ void main() {
         expect(capturedCount, 0);
       },
     );
+
+    test(
+      'takePictureWithMetadata returns the saved photo and reports the error when onPhotoCaptured throws',
+      () async {
+        final camera = AndroidCameraCameraX();
+        final mockProcessCameraProvider = setUpCameraCreation(camera);
+        final mockImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+            }) => mockImageCapture;
+
+        final int cameraId = await camera.createCamera(
+          testCameraDescription,
+          ResolutionPreset.high,
+        );
+        camera.captureOrientationLocked = true;
+        when(
+          mockProcessCameraProvider.isBound(mockImageCapture),
+        ).thenAnswer((_) async => true);
+        when(
+          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+        ).thenAnswer((_) async => '/tmp/photo.jpg');
+
+        final reported = <FlutterErrorDetails>[];
+        final FlutterExceptionHandler? previousOnError = FlutterError.onError;
+        FlutterError.onError = reported.add;
+        final XFile file;
+        try {
+          file = await camera.takePictureWithMetadata(
+            cameraId,
+            PhotoCaptureMetadata(),
+            onPhotoCaptured: () => throw StateError('callback failed'),
+          );
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+
+        expect(file.path, '/tmp/photo.jpg');
+        expect(reported.single.exception, isA<StateError>());
+        expect(reported.single.library, 'camera_android_camerax');
+
+        // The binding is still known, so the next shot skips isBound.
+        clearInteractions(mockProcessCameraProvider);
+        await camera.takePictureWithMetadata(cameraId, PhotoCaptureMetadata());
+        verifyNever(mockProcessCameraProvider.isBound(mockImageCapture));
+      },
+    );
+
+    test(
+      'setFlashMode keeps ImageCapture flash off on a redundant torch call without enabling the torch again',
+      () async {
+        final camera = AndroidCameraCameraX();
+        setUpCameraCreation(camera);
+        final mockImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+            }) => mockImageCapture;
+
+        final int cameraId = await camera.createCamera(
+          testCameraDescription,
+          ResolutionPreset.high,
+        );
+        final mockCameraControl = MockCameraControl();
+        camera.cameraControl = mockCameraControl;
+        // The torch is already on, but this ImageCapture never had its flash
+        // mode set.
+        camera.torchEnabled = true;
+
+        await camera.setFlashMode(cameraId, FlashMode.torch);
+        await camera.setFlashMode(cameraId, FlashMode.torch);
+
+        verifyNever(mockCameraControl.enableTorch(any));
+        verify(mockImageCapture.setFlashMode(CameraXFlashMode.off)).called(1);
+        expect(camera.torchEnabled, isTrue);
+      },
+    );
+
+    group('with preferZeroShutterLag', () {
+      late MockProcessCameraProvider mockProcessCameraProvider;
+      late MockCamera mockCamera;
+      late MockImageCapture zslImageCapture;
+      late MockImageCapture fallbackImageCapture;
+      late List<({bool? useZeroShutterLag, int? targetRotation})>
+      requestedImageCaptures;
+
+      Future<int> createZslCamera(AndroidCameraCameraX camera) async {
+        mockProcessCameraProvider = setUpCameraCreation(camera);
+        await camera.setPhotoOutputSettings(
+          PhotoOutputSettings(preferZeroShutterLag: true),
+        );
+        mockCamera = MockCamera();
+        final mockCameraInfo = MockCameraInfo();
+        final mockCamera2CameraInfo = MockCamera2CameraInfo();
+        PigeonOverrides.camera2CameraInfo_from =
+            ({required dynamic cameraInfo}) => mockCamera2CameraInfo;
+
+        zslImageCapture = MockImageCapture();
+        fallbackImageCapture = MockImageCapture();
+        requestedImageCaptures =
+            <({bool? useZeroShutterLag, int? targetRotation})>[];
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+            }) {
+              requestedImageCaptures.add((
+                useZeroShutterLag: useZeroShutterLag,
+                targetRotation: targetRotation,
+              ));
+              return useZeroShutterLag == true
+                  ? zslImageCapture
+                  : fallbackImageCapture;
+            };
+
+        when(mockCameraInfo.lensFacing).thenReturn(LensFacing.back);
+        when(mockCameraInfo.sensorRotationDegrees).thenReturn(90);
+        when(mockCameraInfo.isZslSupported()).thenAnswer((_) async => true);
+        when(
+          mockProcessCameraProvider.getAvailableCameraInfos(),
+        ).thenAnswer((_) async => <CameraInfo>[mockCameraInfo]);
+        when(mockCamera2CameraInfo.getCameraId()).thenAnswer((_) async => '0');
+        when(mockCamera.getCameraInfo()).thenAnswer((_) async => mockCameraInfo);
+        when(
+          mockCameraInfo.getCameraState(),
+        ).thenAnswer((_) async => MockLiveCameraState());
+
+        final List<CameraDescription> cameras =
+            await camera.availableCameras();
+        return camera.createCamera(cameras.single, ResolutionPreset.high);
+      }
+
+      test(
+        'initializeCamera rethrows a bind error that is not a PlatformException without falling back',
+        () async {
+          final camera = AndroidCameraCameraX();
+          final int cameraId = await createZslCamera(camera);
+          when(
+            mockProcessCameraProvider.bindToLifecycle(any, any),
+          ).thenAnswer((_) async => throw StateError('bind failed'));
+
+          await expectLater(
+            camera.initializeCamera(cameraId),
+            throwsStateError,
+          );
+
+          expect(
+            requestedImageCaptures.map((r) => r.useZeroShutterLag).toList(),
+            <bool?>[true],
+          );
+          verify(mockProcessCameraProvider.bindToLifecycle(any, any)).called(1);
+          expect(camera.imageCapture, same(zslImageCapture));
+        },
+      );
+
+      test(
+        'startVideoCapturing falls back to an ImageCapture without ZSL that keeps the locked rotation, bound with VideoCapture',
+        () async {
+          final camera = AndroidCameraCameraX();
+          final int cameraId = await createZslCamera(camera);
+          PigeonOverrides.videoRecordEventListener_new =
+              ({
+                required void Function(
+                  VideoRecordEventListener,
+                  VideoRecordEvent,
+                )
+                onEvent,
+              }) => VideoRecordEventListener.pigeon_detached(onEvent: onEvent);
+          await camera.initializeCamera(cameraId);
+          await camera.lockCaptureOrientation(
+            cameraId,
+            DeviceOrientation.landscapeLeft,
+          );
+
+          final VideoCapture videoCapture = camera.videoCapture!;
+          when(
+            mockProcessCameraProvider.isBound(any),
+          ).thenAnswer((_) async => false);
+          when(mockProcessCameraProvider.bindToLifecycle(any, any)).thenAnswer((
+            Invocation invocation,
+          ) async {
+            final useCases =
+                invocation.positionalArguments[1] as List<UseCase>;
+            if (useCases.length == 1 &&
+                identical(useCases.single, videoCapture)) {
+              throw PlatformException(
+                code: 'bind_failed',
+                message: 'ZSL cannot be bound with VideoCapture',
+              );
+            }
+            return mockCamera;
+          });
+
+          final mockRecorder = MockRecorder();
+          final mockPendingRecording = MockPendingRecording();
+          camera.recorder = mockRecorder;
+          when(
+            mockRecorder.prepareRecording(any),
+          ).thenAnswer((_) async => mockPendingRecording);
+          when(
+            mockPendingRecording.asPersistentRecording(),
+          ).thenAnswer((_) async => mockPendingRecording);
+          when(
+            mockPendingRecording.withAudioEnabled(any),
+          ).thenAnswer((_) async => mockPendingRecording);
+          when(
+            mockPendingRecording.start(any),
+          ).thenAnswer((_) async => MockRecording());
+          AndroidCameraCameraX.videoRecordingEventStreamController.add(
+            VideoRecordEventStart.pigeon_detached(),
+          );
+
+          await camera.startVideoCapturing(VideoCaptureOptions(cameraId));
+
+          expect(requestedImageCaptures.last, (
+            useZeroShutterLag: false,
+            targetRotation: Surface.rotation90,
+          ));
+          verify(
+            mockProcessCameraProvider.unbind(<UseCase>[zslImageCapture]),
+          );
+          verify(
+            mockProcessCameraProvider.bindToLifecycle(any, <UseCase>[
+              fallbackImageCapture,
+              videoCapture,
+            ]),
+          );
+          expect(camera.imageCapture, same(fallbackImageCapture));
+
+          // The fallback ImageCapture is known to be bound.
+          when(
+            fallbackImageCapture.takePictureWithMetadata(any, any, any, any),
+          ).thenAnswer((_) async => '/tmp/photo.jpg');
+          clearInteractions(mockProcessCameraProvider);
+          await camera.takePictureWithMetadata(
+            cameraId,
+            PhotoCaptureMetadata(),
+          );
+          verifyNever(mockProcessCameraProvider.isBound(fallbackImageCapture));
+        },
+      );
+    });
   });
 
   test(

@@ -7,7 +7,8 @@ import 'dart:math' show Point;
 
 import 'package:async/async.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
-import 'package:flutter/foundation.dart' show Uint8List;
+import 'package:flutter/foundation.dart'
+    show ErrorDescription, FlutterError, FlutterErrorDetails, Uint8List;
 import 'package:flutter/services.dart'
     show DeviceOrientation, PlatformException;
 import 'package:flutter/widgets.dart' show Texture, Widget, visibleForTesting;
@@ -220,6 +221,10 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// [lockCaptureOrientation].
   @visibleForTesting
   bool captureOrientationLocked = false;
+
+  /// Hauseful patch: the target rotation set by [lockCaptureOrientation], kept
+  /// so an [imageCapture] rebuilt without ZSL keeps the locked rotation.
+  int? _lockedCaptureRotation;
 
   /// Whether or not the default rotation for [UseCase]s needs to be set
   /// manually because the capture orientation was previously locked.
@@ -543,8 +548,7 @@ class AndroidCameraCameraX extends CameraPlatform {
       _clearImageCaptureBindingCache();
       imageCapture = _buildImageCapture(
         resolutionSelector: _photoResolutionSelector,
-        targetRotation:
-            await deviceOrientationManager.getDefaultDisplayRotation(),
+        targetRotation: await _imageCaptureTargetRotation(),
         useZeroShutterLag: false,
       );
       await _syncImageCaptureFlashMode();
@@ -655,6 +659,8 @@ class AndroidCameraCameraX extends CameraPlatform {
     final int targetLockedRotation = _getRotationConstantFromDeviceOrientation(
       orientation,
     );
+    // Hauseful patch: kept for an ImageCapture rebuilt while locked.
+    _lockedCaptureRotation = targetLockedRotation;
 
     // Update UseCases to use target device orientation.
     await imageCapture!.setTargetRotation(targetLockedRotation);
@@ -667,6 +673,8 @@ class AndroidCameraCameraX extends CameraPlatform {
   Future<void> unlockCaptureOrientation(int cameraId) async {
     // Flag that default rotation should be set for UseCases as needed.
     captureOrientationLocked = false;
+    // Hauseful patch: no locked rotation to keep any more.
+    _lockedCaptureRotation = null;
   }
 
   /// Sets the exposure point for automatically determining the exposure values for
@@ -1176,18 +1184,41 @@ class AndroidCameraCameraX extends CameraPlatform {
   }) async {
     await _prepareImageCaptureForShot(cameraId);
 
+    final String picturePath;
     try {
-      final String picturePath = await imageCapture!.takePictureWithMetadata(
+      picturePath = await imageCapture!.takePictureWithMetadata(
         systemServicesManager,
         metadata.latitude,
         metadata.longitude,
         metadata.rotationDegrees,
       );
-      onPhotoCaptured?.call();
-      return XFile(picturePath);
     } catch (_) {
       _boundImageCapture = null;
       rethrow;
+    }
+    // Hauseful patch: the photo is saved by now, so an error thrown by the
+    // callback is reported instead of failing the capture.
+    _runPhotoCaptured(onPhotoCaptured);
+    return XFile(picturePath);
+  }
+
+  /// Hauseful patch: runs [onPhotoCaptured], reporting an error it throws to
+  /// [FlutterError.reportError] rather than letting it fail the capture.
+  void _runPhotoCaptured(void Function()? onPhotoCaptured) {
+    if (onPhotoCaptured == null) {
+      return;
+    }
+    try {
+      onPhotoCaptured();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'camera_android_camerax',
+          context: ErrorDescription('while running onPhotoCaptured'),
+        ),
+      );
     }
   }
 
@@ -1202,6 +1233,17 @@ class AndroidCameraCameraX extends CameraPlatform {
       jpegQuality: _photoOutputSettings.jpegQuality,
       useZeroShutterLag: useZeroShutterLag,
     );
+  }
+
+  /// Hauseful patch: the rotation for a rebuilt [imageCapture]: the locked one
+  /// while the capture orientation is locked, else the default display
+  /// rotation.
+  Future<int> _imageCaptureTargetRotation() async {
+    final int? lockedRotation = _lockedCaptureRotation;
+    if (captureOrientationLocked && lockedRotation != null) {
+      return lockedRotation;
+    }
+    return deviceOrientationManager.getDefaultDisplayRotation();
   }
 
   Future<void> _prepareImageCaptureForShot(int cameraId) async {
@@ -1358,8 +1400,7 @@ class AndroidCameraCameraX extends CameraPlatform {
       _clearImageCaptureBindingCache();
       imageCapture = _buildImageCapture(
         resolutionSelector: _photoResolutionSelector,
-        targetRotation:
-            await deviceOrientationManager.getDefaultDisplayRotation(),
+        targetRotation: await _imageCaptureTargetRotation(),
         useZeroShutterLag: false,
       );
       await _syncImageCaptureFlashMode();

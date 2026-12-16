@@ -167,7 +167,10 @@ abstract class CameraPlatform extends PlatformInterface {
   /// (when `didCapturePhotoFor` fires on iOS — or right before returning if the
   /// result arrives ahead of the event channel — and after `onImageSaved`
   /// completes on Android). It is not invoked if capture fails before sensor
-  /// capture finishes or if the camera is disposed while waiting.
+  /// capture finishes. On iOS it is not invoked once [dispose] has been
+  /// called; on Android a photo that finishes saving while the camera is
+  /// being disposed may still invoke it. An error thrown by [onPhotoCaptured]
+  /// is reported to `FlutterError.reportError` and does not fail the capture.
   Future<XFile> takePictureWithMetadata(
     int cameraId,
     PhotoCaptureMetadata metadata, {

@@ -509,6 +509,90 @@ void main() {
     );
 
     test(
+      'Should not invoke onPhotoCaptured for a capture still pending when the camera is disposed',
+      () async {
+        const stubPath = '/test/path.jpg';
+        final completer = Completer<String>();
+        int? sentCaptureId;
+        when(
+          mockApi.takePictureWithOptions(any, any, any, any, any, any),
+        ).thenAnswer((Invocation invocation) {
+          sentCaptureId = invocation.positionalArguments[5] as int?;
+          return completer.future;
+        });
+
+        var capturedCount = 0;
+        final Future<XFile> future = camera.takePictureWithMetadata(
+          cameraId,
+          PhotoCaptureMetadata(),
+          onPhotoCaptured: () => capturedCount++,
+        );
+        final HostCameraMessageHandler handler =
+            camera.hostCameraHandlers[cameraId]!;
+
+        await camera.dispose(cameraId);
+
+        // Neither a late native event nor the result arriving after dispose
+        // runs the callback.
+        handler.photoCaptured(sentCaptureId!);
+        completer.complete(stubPath);
+        final XFile file = await future;
+
+        expect(file.path, stubPath);
+        expect(capturedCount, 0);
+        expect(camera.hostCameraHandlers[cameraId], isNull);
+      },
+    );
+
+    test(
+      'Should return the photo and report the error when onPhotoCaptured throws',
+      () async {
+        const stubPath = '/test/path.jpg';
+        var firesEvent = true;
+        when(
+          mockApi.takePictureWithOptions(any, any, any, any, any, any),
+        ).thenAnswer((Invocation invocation) async {
+          final captureId = invocation.positionalArguments[5] as int;
+          if (firesEvent) {
+            camera.hostCameraHandlers[cameraId]!.photoCaptured(captureId);
+          }
+          return stubPath;
+        });
+
+        final reported = <FlutterErrorDetails>[];
+        final previousOnError = FlutterError.onError;
+        FlutterError.onError = reported.add;
+        final files = <XFile>[];
+        try {
+          // First from the native event, then from the fallback after the
+          // result.
+          for (final fires in <bool>[true, false]) {
+            firesEvent = fires;
+            files.add(
+              await camera.takePictureWithMetadata(
+                cameraId,
+                PhotoCaptureMetadata(),
+                onPhotoCaptured: () => throw StateError('callback failed'),
+              ),
+            );
+          }
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+
+        expect(files.map((XFile file) => file.path), <String>[
+          stubPath,
+          stubPath,
+        ]);
+        expect(reported, hasLength(2));
+        expect(
+          reported.map((FlutterErrorDetails details) => details.library),
+          everyElement('camera_avfoundation'),
+        );
+      },
+    );
+
+    test(
       'Should take a plain picture without the photo output settings',
       () async {
         const stubPath = '/test/path.jpg';

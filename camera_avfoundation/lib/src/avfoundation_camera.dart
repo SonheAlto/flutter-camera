@@ -239,7 +239,7 @@ class AVFoundationCamera extends CameraPlatform {
       // Hauseful patch: guarantee onPhotoCaptured runs once before success even
       // if the result returns ahead of the separate CameraEventApi channel.
       if (captureId != null) {
-        _photoCapturedCallbacks.remove(captureId)?.callback();
+        _runPhotoCaptured(captureId);
       }
       return XFile(path);
     } finally {
@@ -249,15 +249,40 @@ class AVFoundationCamera extends CameraPlatform {
     }
   }
 
+  // Hauseful patch: routes native photoCaptured events to their capture.
   HostCameraMessageHandler _createHostCameraMessageHandler(int cameraId) {
     final weakThis = WeakReference<AVFoundationCamera>(this);
     return HostCameraMessageHandler(
       cameraId,
       cameraEventStreamController,
       onPhotoCaptured: (int captureId) {
-        weakThis.target?._photoCapturedCallbacks.remove(captureId)?.callback();
+        weakThis.target?._runPhotoCaptured(captureId);
       },
     );
+  }
+
+  /// Hauseful patch: runs the pending onPhotoCaptured callback of [captureId]
+  /// at most once, reporting an error it throws to [FlutterError.reportError]
+  /// rather than letting it fail the capture.
+  void _runPhotoCaptured(int captureId) {
+    final void Function()? callback = _photoCapturedCallbacks
+        .remove(captureId)
+        ?.callback;
+    if (callback == null) {
+      return;
+    }
+    try {
+      callback();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'camera_avfoundation',
+          context: ErrorDescription('while running onPhotoCaptured'),
+        ),
+      );
+    }
   }
 
   @override
