@@ -29,6 +29,7 @@ git diff upstream main -- camera_platform_interface camera_android_camerax camer
 5. **Android honors the video bitrate** passed in `MediaSettings.videoBitrate`.
 6. **Photo capture options:** a photo can come out of the camera already final, with a largest side, a JPEG quality, an orientation and a GPS position, written to disk once.
 7. **Photo capture readiness on iOS 17+:** an app can tell when the camera can start another photo right away (section 6).
+8. **Photo capture readiness on Android, emulated:** the same signal from CameraX's capture start, which also runs `onPhotoCaptured` earlier (section 7).
 
 Nothing else is changed: focus, zoom, flash and every other behavior are the official code. `takePicture` works as before, except that on Android it shares the photo output settings of change 6 (see there).
 
@@ -136,14 +137,14 @@ Reduce per-shot latency on Android and iOS without degrading photo quality, and 
 
 **API** (`camera_platform_interface`):
 - `PhotoOutputSettings(..., bool preferZeroShutterLag = false)`: adds an opt-in `preferZeroShutterLag` flag (default `false` so CameraX preserves upstream defaults unless the caller explicitly requests ZSL; ignored on iOS).
-- `CameraPlatform.takePictureWithMetadata(cameraId, metadata, {void Function()? onPhotoCaptured})`: adds an optional `onPhotoCaptured` callback invoked at most once — guaranteed once before the returned `Future` completes with success (`didCapturePhotoFor` on iOS, or right before returning if the result arrives ahead of the event channel; after `onImageSaved` completes on Android), and not invoked on error before capture. On iOS it is not invoked once `dispose` has been called; on Android a photo that finishes saving while the camera is being disposed may still invoke it. An error thrown by the callback is reported to `FlutterError.reportError` and does not fail the capture, since the photo is already saved.
+- `CameraPlatform.takePictureWithMetadata(cameraId, metadata, {void Function()? onPhotoCaptured})`: adds an optional `onPhotoCaptured` callback invoked at most once — guaranteed once before the returned `Future` completes with success (`didCapturePhotoFor` on iOS, or right before returning if the result arrives ahead of the event channel; at `onCaptureStarted` on Android since section 7), and not invoked on error before capture, though it may run before a later processing or save failure. It is not invoked once `dispose` has been called. An error thrown by the callback is reported to `FlutterError.reportError` and does not fail the capture, since the photo is already saved.
 
 **Android** (`camera_android_camerax`):
 - `android_camera_camerax.dart`:
   - Caches the bound `ImageCapture` instance (`_boundImageCapture`) and clears it on `unbindAll`/`dispose`/unbind or if capture throws, so consecutive shots skip redundant `ProcessCameraProvider.isBound` Pigeon round-trips while still recovering if CameraX self-unbinds.
   - Applies `imageCapture.setFlashMode` immediately inside `setFlashMode` and tracks `_appliedFlashImageCapture` / `_appliedImageCaptureFlashMode`, skipping redundant `setFlashMode` Pigeon calls before each shot.
   - Queries `CameraInfo.isZslSupported()` only when `PhotoOutputSettings.preferZeroShutterLag` is `true` and passes `useZeroShutterLag: true` to `ImageCapture` (`CAPTURE_MODE_ZERO_SHUTTER_LAG`), falling back automatically on `PlatformException` to `CAPTURE_MODE_MINIMIZE_LATENCY` (`useZeroShutterLag: false`) if `bindToLifecycle` fails during `initializeCamera` or `startVideoCapturing`. Any other bind error is rethrown without a fallback. The rebuilt `ImageCapture` keeps a rotation locked by `lockCaptureOrientation`.
-  - Waits for `onImageSaved` (the `takePictureWithMetadata` Future completing) before calling `onPhotoCaptured`; it intentionally does not release early on `OnImageSavedCallback.onCaptureStarted()`. An error thrown by the callback is reported to `FlutterError.reportError`, and the saved photo is still returned with its binding kept.
+  - Called `onPhotoCaptured` after `onImageSaved` (the `takePictureWithMetadata` Future completing); section 7 moves it to `OnImageSavedCallback.onCaptureStarted()`. An error thrown by the callback is reported to `FlutterError.reportError`, and the saved photo is still returned with its binding kept.
 - `CameraInfoProxyApi.java` & `ImageCaptureProxyApi.java`:
   - Adds `CameraInfo.isZslSupported()` (opted into `ExperimentalZeroShutterLag`).
   - Accepts `useZeroShutterLag` in `ImageCaptureProxyApi.pigeon_defaultConstructor` (`CAPTURE_MODE_ZERO_SHUTTER_LAG` vs `CAPTURE_MODE_MINIMIZE_LATENCY`).
@@ -178,6 +179,22 @@ Lets an app know when the camera can start another photo right away, so it can a
 **Android:** unchanged; it inherits the empty stream.
 
 **Tests:** the event and the default stream (`camera_event_test.dart`, `camera_platform_interface_test.dart`); forwarding, the latest readiness for a late listener, and `dispose` (`avfoundation_camera_test.dart`); and in XCTest, one tracker per camera reporting on the main queue (`CameraStartTests.swift`), tracking each request before it is made, and capturing with no tracker as before iOS 17 (`PhotoCaptureTests.swift`). `MockPhotoCaptureReadinessTracker` lives in `MockCapturePhotoOutput.swift`, so the example's test target needs no new file.
+
+## 7. Android photo capture readiness and an earlier `onPhotoCaptured` (`camera_android_camerax`, `camera_platform_interface` docs)
+
+CameraX takes queued pictures "sequentially starting after the previous picture is captured", so a photo can be saved while the next one is captured, but it has no readiness report. This emulates one, so an app gets the same signal as on iOS 17+ (section 6).
+
+- **Native** (`ImageCaptureProxyApi.java`, `pigeons/camerax_library.dart`, regenerated `camerax_library.g.dart` / `CameraXLibrary.g.kt`): `takePictureWithMetadata` takes a `captureId`, and `OnImageSavedCallback.onCaptureStarted()` reports it to Dart on the main thread through the new `ImageCapture.onCaptureStarted` callback. This brings back the plumbing an earlier revision of section 5 had and then removed. The Dart file is regenerated with the package's Pigeon (26.1.7) and `dart format`. The Kotlin file keeps that earlier generated code, since no `ktfmt` was at hand; compared with fresh Pigeon output, ignoring comments, imports and whitespace, it differs only in a construct that was already in the committed file.
+- **Dart** (`android_camera_camerax.dart`):
+  - each `takePictureWithMetadata` stays "awaiting start" until its `onCaptureStarted`, or until it returns or fails without one;
+  - while any is awaiting, the camera reports `notReadyMomentarily`, and `ready` once none is;
+  - `initializeCamera` reports `ready`;
+  - the latest readiness is given first to each new `onPhotoCaptureReadinessChanged` listener, and `dispose` forgets it with the pending captures;
+  - `onPhotoCaptured` runs at `onCaptureStarted`, or right before the photo returns when that report never came;
+  - plain `takePicture` isn't tracked.
+- **Tests:**
+  - Dart (`android_camera_camerax_test.dart`): `onPhotoCaptured` and `ready` at capture start, before the save; the fallback on return; not ready until every pending capture has started; ready again after a failure; a late listener and `dispose`; `ready` after `initializeCamera`.
+  - Java (`ImageCaptureTest.java`): `onCaptureStarted` is forwarded with its `captureId`, and nothing is forwarded without one.
 
 ## What is not changed
 

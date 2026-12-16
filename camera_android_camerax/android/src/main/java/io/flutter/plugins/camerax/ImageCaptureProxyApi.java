@@ -16,6 +16,7 @@ import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.exifinterface.media.ExifInterface;
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import kotlin.Result;
@@ -144,6 +145,7 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
       @Nullable Double latitude,
       @Nullable Double longitude,
       long rotationDegrees,
+      @Nullable Long captureId,
       @NonNull Function1<? super Result<String>, Unit> callback) {
     final File outputDir = getPigeonRegistrar().getContext().getCacheDir();
     File temporaryCaptureFile;
@@ -170,6 +172,32 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
     final File file = temporaryCaptureFile;
     final ImageCapture.OnImageSavedCallback onImageSavedCallback =
         new ImageCapture.OnImageSavedCallback() {
+          @Override
+          public void onCaptureStarted() {
+            if (captureId == null) {
+              return;
+            }
+            getPigeonRegistrar()
+                .runOnMainThread(
+                    new ProxyApiRegistrar.FlutterMethodRunnable() {
+                      @Override
+                      public void run() {
+                        ImageCaptureProxyApi.this.onCaptureStarted(
+                            pigeonInstance,
+                            captureId,
+                            ResultCompat.asCompatCallback(
+                                result -> {
+                                  if (result.isFailure()) {
+                                    onFailure(
+                                        "ImageCapture.onCaptureStarted",
+                                        Objects.requireNonNull(result.exceptionOrNull()));
+                                  }
+                                  return null;
+                                }));
+                      }
+                    });
+          }
+
           @Override
           public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
             addRotationToExifOrientation(file, rotationDegrees);

@@ -165,12 +165,13 @@ abstract class CameraPlatform extends PlatformInterface {
   /// Hauseful patch: optional [onPhotoCaptured] callback invoked at most once:
   /// guaranteed to run once before the returned [Future] completes with success
   /// (when `didCapturePhotoFor` fires on iOS — or right before returning if the
-  /// result arrives ahead of the event channel — and after `onImageSaved`
-  /// completes on Android). It is not invoked if capture fails before sensor
-  /// capture finishes. On iOS it is not invoked once [dispose] has been
-  /// called; on Android a photo that finishes saving while the camera is
-  /// being disposed may still invoke it. An error thrown by [onPhotoCaptured]
-  /// is reported to `FlutterError.reportError` and does not fail the capture.
+  /// result arrives ahead of the event channel — and when CameraX starts
+  /// exposing the frame (`onCaptureStarted`) on Android, or right before
+  /// returning if that report never came). It is not invoked if capture fails
+  /// before it starts, but on both platforms it may run before a later
+  /// failure to process or save the photo. It is not invoked once [dispose]
+  /// has been called. An error thrown by [onPhotoCaptured] is reported to
+  /// `FlutterError.reportError` and does not fail the capture.
   Future<XFile> takePictureWithMetadata(
     int cameraId,
     PhotoCaptureMetadata metadata, {
@@ -184,9 +185,11 @@ abstract class CameraPlatform extends PlatformInterface {
   ///
   /// A photo requested while the camera isn't [PhotoCaptureReadiness.ready]
   /// still gets taken, but it waits for the camera, so it is taken later than
-  /// requested. Implementations that can't tell, which is the default, emit
-  /// nothing: that gives no basis to start a photo before the previous one
-  /// has finished.
+  /// requested. iOS 17+ reports it from AVFoundation; Android emulates it,
+  /// being ready once every requested photo has started its exposure.
+  /// Implementations that can't tell, which is the default, emit nothing:
+  /// that gives no basis to start a photo before the previous one has
+  /// finished.
   Stream<PhotoCaptureReadinessChangedEvent> onPhotoCaptureReadinessChanged(
     int cameraId,
   ) {
