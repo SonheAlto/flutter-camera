@@ -592,6 +592,107 @@ void main() {
       },
     );
 
+    // Hauseful patch: photo capture readiness.
+    test(
+      'Should forward every native photo capture readiness as its PhotoCaptureReadiness',
+      () async {
+        final events = <PhotoCaptureReadinessChangedEvent>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(cameraId)
+            .listen(events.add);
+
+        for (final PlatformPhotoCaptureReadiness readiness
+            in PlatformPhotoCaptureReadiness.values) {
+          camera.hostCameraHandlers[cameraId]!.photoCaptureReadinessChanged(
+            readiness,
+          );
+        }
+        await pumpEventQueue();
+        await subscription.cancel();
+
+        expect(events, <PhotoCaptureReadinessChangedEvent>[
+          PhotoCaptureReadinessChangedEvent(
+            cameraId,
+            PhotoCaptureReadiness.sessionNotRunning,
+          ),
+          PhotoCaptureReadinessChangedEvent(
+            cameraId,
+            PhotoCaptureReadiness.ready,
+          ),
+          PhotoCaptureReadinessChangedEvent(
+            cameraId,
+            PhotoCaptureReadiness.notReadyMomentarily,
+          ),
+          PhotoCaptureReadinessChangedEvent(
+            cameraId,
+            PhotoCaptureReadiness.notReadyWaitingForCapture,
+          ),
+          PhotoCaptureReadinessChangedEvent(
+            cameraId,
+            PhotoCaptureReadiness.notReadyWaitingForProcessing,
+          ),
+        ]);
+      },
+    );
+
+    test(
+      'Should give a late photo capture readiness listener the latest readiness first',
+      () async {
+        camera.hostCameraHandlers[cameraId]!.photoCaptureReadinessChanged(
+          PlatformPhotoCaptureReadiness.notReadyMomentarily,
+        );
+        camera.hostCameraHandlers[cameraId]!.photoCaptureReadinessChanged(
+          PlatformPhotoCaptureReadiness.ready,
+        );
+        await pumpEventQueue();
+
+        final events = <PhotoCaptureReadinessChangedEvent>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(cameraId)
+            .listen(events.add);
+        camera.hostCameraHandlers[cameraId]!.photoCaptureReadinessChanged(
+          PlatformPhotoCaptureReadiness.notReadyWaitingForProcessing,
+        );
+        await pumpEventQueue();
+        await subscription.cancel();
+
+        expect(events, <PhotoCaptureReadinessChangedEvent>[
+          PhotoCaptureReadinessChangedEvent(
+            cameraId,
+            PhotoCaptureReadiness.ready,
+          ),
+          PhotoCaptureReadinessChangedEvent(
+            cameraId,
+            PhotoCaptureReadiness.notReadyWaitingForProcessing,
+          ),
+        ]);
+      },
+    );
+
+    test(
+      'Should forget a camera\'s photo capture readiness when it is disposed',
+      () async {
+        camera.hostCameraHandlers[cameraId]!.photoCaptureReadinessChanged(
+          PlatformPhotoCaptureReadiness.ready,
+        );
+        await pumpEventQueue();
+
+        await camera.dispose(cameraId);
+
+        final events = <PhotoCaptureReadinessChangedEvent>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(cameraId)
+            .listen(events.add);
+        await pumpEventQueue();
+        await subscription.cancel();
+
+        expect(events, isEmpty);
+      },
+    );
+
     test(
       'Should take a plain picture without the photo output settings',
       () async {

@@ -179,6 +179,20 @@ abstract class CameraPlatform extends PlatformInterface {
     throw UnimplementedError('takePictureWithMetadata() is not implemented.');
   }
 
+  /// Hauseful patch: the camera's readiness to start another photo, each time
+  /// it changes.
+  ///
+  /// A photo requested while the camera isn't [PhotoCaptureReadiness.ready]
+  /// still gets taken, but it waits for the camera, so it is taken later than
+  /// requested. Implementations that can't tell, which is the default, emit
+  /// nothing: that gives no basis to start a photo before the previous one
+  /// has finished.
+  Stream<PhotoCaptureReadinessChangedEvent> onPhotoCaptureReadinessChanged(
+    int cameraId,
+  ) {
+    return const Stream<PhotoCaptureReadinessChangedEvent>.empty();
+  }
+
   /// Prepare the capture session for video recording.
   Future<void> prepareForVideoRecording() {
     throw UnimplementedError('prepareForVideoRecording() is not implemented.');

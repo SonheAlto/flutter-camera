@@ -62,6 +62,11 @@ class AVFoundationCamera extends CameraPlatform {
   _photoCapturedCallbacks = <int, ({int cameraId, void Function() callback})>{};
   int _nextCaptureId = 0;
 
+  /// Hauseful patch: the latest photo capture readiness of each camera, given
+  /// first to each new [onPhotoCaptureReadinessChanged] listener.
+  final Map<int, PhotoCaptureReadiness> _photoCaptureReadiness =
+      <int, PhotoCaptureReadiness>{};
+
   // The stream to receive frames from the native code.
   StreamSubscription<dynamic>? _platformImageStreamSubscription;
 
@@ -140,10 +145,12 @@ class AVFoundationCamera extends CameraPlatform {
 
   @override
   Future<void> dispose(int cameraId) async {
+    // Hauseful patch: drops the pending capture callbacks and the readiness.
     _photoCapturedCallbacks.removeWhere(
       (_, ({int cameraId, void Function() callback}) entry) =>
           entry.cameraId == cameraId,
     );
+    _photoCaptureReadiness.remove(cameraId);
     final HostCameraMessageHandler? handler = hostCameraHandlers.remove(cameraId);
     handler?.dispose();
 
@@ -173,6 +180,34 @@ class AVFoundationCamera extends CameraPlatform {
   @override
   Stream<VideoRecordedEvent> onVideoRecordedEvent(int cameraId) {
     return _cameraEvents(cameraId).whereType<VideoRecordedEvent>();
+  }
+
+  /// Hauseful patch: starts with the camera's latest readiness, if any, so a
+  /// listener added after [initializeCamera] still learns the current state.
+  @override
+  Stream<PhotoCaptureReadinessChangedEvent> onPhotoCaptureReadinessChanged(
+    int cameraId,
+  ) {
+    final Stream<PhotoCaptureReadinessChangedEvent> changes = _cameraEvents(
+      cameraId,
+    ).whereType<PhotoCaptureReadinessChangedEvent>();
+    return Stream<PhotoCaptureReadinessChangedEvent>.multi((
+      MultiStreamController<PhotoCaptureReadinessChangedEvent> controller,
+    ) {
+      final PhotoCaptureReadiness? latest = _photoCaptureReadiness[cameraId];
+      if (latest != null) {
+        controller.add(PhotoCaptureReadinessChangedEvent(cameraId, latest));
+      }
+      final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+      subscription = changes.listen(
+        controller.add,
+        onError: controller.addError,
+        onDone: controller.close,
+      );
+      controller.onPause = subscription.pause;
+      controller.onResume = subscription.resume;
+      controller.onCancel = subscription.cancel;
+    });
   }
 
   @override
@@ -257,6 +292,9 @@ class AVFoundationCamera extends CameraPlatform {
       cameraEventStreamController,
       onPhotoCaptured: (int captureId) {
         weakThis.target?._runPhotoCaptured(captureId);
+      },
+      onPhotoCaptureReadinessChanged: (PhotoCaptureReadiness readiness) {
+        weakThis.target?._photoCaptureReadiness[cameraId] = readiness;
       },
     );
   }
@@ -724,7 +762,10 @@ class HostCameraMessageHandler implements CameraEventApi {
     this.cameraId,
     this.streamController, {
     void Function(int captureId)? onPhotoCaptured,
-  }) : _onPhotoCaptured = onPhotoCaptured {
+    void Function(PhotoCaptureReadiness readiness)?
+    onPhotoCaptureReadinessChanged,
+  }) : _onPhotoCaptured = onPhotoCaptured,
+       _onPhotoCaptureReadinessChanged = onPhotoCaptureReadinessChanged {
     CameraEventApi.setUp(this, messageChannelSuffix: cameraId.toString());
   }
 
@@ -742,9 +783,32 @@ class HostCameraMessageHandler implements CameraEventApi {
 
   final void Function(int captureId)? _onPhotoCaptured;
 
+  final void Function(PhotoCaptureReadiness readiness)?
+  _onPhotoCaptureReadinessChanged;
+
   @override
   void photoCaptured(int captureId) {
     _onPhotoCaptured?.call(captureId);
+  }
+
+  /// Hauseful patch: records the camera's readiness, then broadcasts it.
+  @override
+  void photoCaptureReadinessChanged(PlatformPhotoCaptureReadiness readiness) {
+    final PhotoCaptureReadiness photoCaptureReadiness = switch (readiness) {
+      PlatformPhotoCaptureReadiness.sessionNotRunning =>
+        PhotoCaptureReadiness.sessionNotRunning,
+      PlatformPhotoCaptureReadiness.ready => PhotoCaptureReadiness.ready,
+      PlatformPhotoCaptureReadiness.notReadyMomentarily =>
+        PhotoCaptureReadiness.notReadyMomentarily,
+      PlatformPhotoCaptureReadiness.notReadyWaitingForCapture =>
+        PhotoCaptureReadiness.notReadyWaitingForCapture,
+      PlatformPhotoCaptureReadiness.notReadyWaitingForProcessing =>
+        PhotoCaptureReadiness.notReadyWaitingForProcessing,
+    };
+    _onPhotoCaptureReadinessChanged?.call(photoCaptureReadiness);
+    streamController.add(
+      PhotoCaptureReadinessChangedEvent(cameraId, photoCaptureReadiness),
+    );
   }
 
   @override

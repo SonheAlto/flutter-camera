@@ -92,4 +92,52 @@ final class CameraStartTests: XCTestCase {
     XCTAssertNoThrow(try results.first?.get())
     XCTAssertTrue(mockOutput.isResponsiveCaptureEnabled)
   }
+
+  // Hauseful patch: photo capture readiness.
+  func testStart_startsReadinessTrackingOnceAndReportsReadinessOnMainQueue() {
+    final class SpyCameraEventApi: CameraEventApi {
+      var onReadiness: ((PlatformPhotoCaptureReadiness) -> Void)?
+      override func photoCaptureReadinessChanged(
+        readiness readinessArg: PlatformPhotoCaptureReadiness,
+        completion: @escaping (Result<Void, PigeonError>) -> Void
+      ) {
+        XCTAssertTrue(Thread.isMainThread)
+        onReadiness?(readinessArg)
+        completion(.success(()))
+      }
+    }
+
+    let configuration = CameraTestUtils.createTestCameraConfiguration()
+    var factoryCalls = 0
+    var trackedOutput: AVCapturePhotoOutput?
+    var reportReadiness: ((PlatformPhotoCaptureReadiness) -> Void)?
+    configuration.photoCaptureReadinessTrackerFactory = { output, onChange in
+      factoryCalls += 1
+      trackedOutput = output
+      reportReadiness = onChange
+      return MockPhotoCaptureReadinessTracker()
+    }
+    let cam = CameraTestUtils.createTestCamera(configuration)
+    let mockOutput = MockCapturePhotoOutput()
+    cam.capturePhotoOutput = mockOutput
+
+    let reported = expectation(description: "Readiness reaches dartAPI on the main queue.")
+    let spyDartApi = SpyCameraEventApi(
+      binaryMessenger: MockFlutterBinaryMessenger(), messageChannelSuffix: "1")
+    spyDartApi.onReadiness = { readiness in
+      XCTAssertEqual(readiness, .notReadyWaitingForProcessing)
+      reported.fulfill()
+    }
+    cam.dartAPI = spyDartApi
+
+    cam.start()
+    cam.start()
+
+    XCTAssertEqual(factoryCalls, 1)
+    XCTAssertTrue(trackedOutput === mockOutput.avOutput)
+    DispatchQueue.global().async {
+      reportReadiness?(.notReadyWaitingForProcessing)
+    }
+    waitForExpectations(timeout: 30, handler: nil)
+  }
 }

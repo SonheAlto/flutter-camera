@@ -56,6 +56,10 @@ final class DefaultCamera: NSObject, Camera {
   private let videoDimensionsConverter: VideoDimensionsConverter
 
   private let deviceOrientationProvider: DeviceOrientationProvider
+  // Hauseful patch: builds `photoCaptureReadinessTracker` in `start()`.
+  private let photoCaptureReadinessTrackerFactory: PhotoCaptureReadinessTrackerFactory
+  /// Hauseful patch: reports the photo output's readiness to `dartAPI`, from `start()` on.
+  private var photoCaptureReadinessTracker: PhotoCaptureReadinessTracker?
   private let motionManager = CMMotionManager()
 
   private(set) var captureDevice: CaptureDevice
@@ -174,6 +178,7 @@ final class DefaultCamera: NSObject, Camera {
     inputPixelBufferAdaptorFactory = configuration.inputPixelBufferAdaptorFactory
     videoDimensionsConverter = configuration.videoDimensionsConverter
     deviceOrientationProvider = configuration.deviceOrientationProvider
+    photoCaptureReadinessTrackerFactory = configuration.photoCaptureReadinessTrackerFactory
 
     captureDevice = videoCaptureDeviceFactory(configuration.initialCameraName)
     flashMode = captureDevice.hasFlash ? .auto : .off
@@ -585,7 +590,9 @@ final class DefaultCamera: NSObject, Camera {
 
   func start() {
     configureMaxPhotoDimensions()
+    // Hauseful patch: responsive capture and readiness reports.
     configureResponsiveCapture()
+    startPhotoCaptureReadinessTracking()
 
     videoCaptureSession.startRunning()
     audioCaptureSession.startRunning()
@@ -614,6 +621,21 @@ final class DefaultCamera: NSObject, Camera {
     if #available(iOS 17.0, *) {
       capturePhotoOutput.isResponsiveCaptureEnabled =
         capturePhotoOutput.isResponsiveCaptureSupported
+    }
+  }
+
+  /// Hauseful patch: starts reporting the photo output's readiness to `dartAPI`, once. The photo
+  /// output is created with the camera and never replaced, so one tracker covers its life.
+  private func startPhotoCaptureReadinessTracking() {
+    guard photoCaptureReadinessTracker == nil else { return }
+    photoCaptureReadinessTracker = photoCaptureReadinessTrackerFactory(
+      capturePhotoOutput.avOutput
+    ) { [weak self] readiness in
+      ensureToRunOnMainQueue { [weak self] in
+        self?.dartAPI?.photoCaptureReadinessChanged(readiness: readiness) { _ in
+          // Ignore any errors, as this is just an event broadcast.
+        }
+      }
     }
   }
 
@@ -918,6 +940,8 @@ final class DefaultCamera: NSObject, Camera {
         == captureSessionQueueSpecificValue,
       "save photo delegate references must be updated on the capture session queue")
     inProgressSavePhotoDelegates[settings.uniqueID] = savePhotoDelegate
+    // Hauseful patch: the readiness tracker must hear of a request right before it is made.
+    photoCaptureReadinessTracker?.startTrackingCaptureRequest(using: settings)
     capturePhotoOutput.capturePhoto(with: settings, delegate: savePhotoDelegate)
   }
 

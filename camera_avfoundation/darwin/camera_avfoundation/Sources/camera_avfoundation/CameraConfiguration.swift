@@ -35,6 +35,9 @@ class CameraConfiguration {
   var inputPixelBufferAdaptorFactory: InputPixelBufferAdaptorFactory
   var videoDimensionsConverter: VideoDimensionsConverter
   var deviceOrientationProvider: DeviceOrientationProvider
+  /// Hauseful patch: builds the photo output's readiness tracker.
+  var photoCaptureReadinessTrackerFactory: PhotoCaptureReadinessTrackerFactory =
+    makeDefaultPhotoCaptureReadinessTracker
   let initialCameraName: String
   var orientation: UIDeviceOrientation
 

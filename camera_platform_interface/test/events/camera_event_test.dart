@@ -462,4 +462,69 @@ void main() {
       expect(event.hashCode, expectedHashCode);
     });
   });
+
+  // Hauseful patch: photo capture readiness.
+  group('PhotoCaptureReadinessChangedEvent tests', () {
+    test('Constructor should initialize all properties', () {
+      const event = PhotoCaptureReadinessChangedEvent(
+        1,
+        PhotoCaptureReadiness.ready,
+      );
+
+      expect(event.cameraId, 1);
+      expect(event.readiness, PhotoCaptureReadiness.ready);
+    });
+
+    test('equals should return true if objects are the same', () {
+      const firstEvent = PhotoCaptureReadinessChangedEvent(
+        1,
+        PhotoCaptureReadiness.ready,
+      );
+      const secondEvent = PhotoCaptureReadinessChangedEvent(
+        1,
+        PhotoCaptureReadiness.ready,
+      );
+
+      expect(firstEvent == secondEvent, true);
+    });
+
+    test('equals should return false if cameraId is different', () {
+      const firstEvent = PhotoCaptureReadinessChangedEvent(
+        1,
+        PhotoCaptureReadiness.ready,
+      );
+      const secondEvent = PhotoCaptureReadinessChangedEvent(
+        2,
+        PhotoCaptureReadiness.ready,
+      );
+
+      expect(firstEvent == secondEvent, false);
+    });
+
+    test('equals should return false if readiness is different', () {
+      const firstEvent = PhotoCaptureReadinessChangedEvent(
+        1,
+        PhotoCaptureReadiness.ready,
+      );
+      const secondEvent = PhotoCaptureReadinessChangedEvent(
+        1,
+        PhotoCaptureReadiness.notReadyWaitingForProcessing,
+      );
+
+      expect(firstEvent == secondEvent, false);
+    });
+
+    test('hashCode should match hashCode of all properties', () {
+      const event = PhotoCaptureReadinessChangedEvent(
+        1,
+        PhotoCaptureReadiness.notReadyMomentarily,
+      );
+      final int expectedHashCode = Object.hash(
+        event.cameraId.hashCode,
+        event.readiness,
+      );
+
+      expect(event.hashCode, expectedHashCode);
+    });
+  });
 }

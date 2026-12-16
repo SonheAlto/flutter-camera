@@ -267,6 +267,14 @@ enum PlatformVideoStabilizationMode: Int, CaseIterable {
   case cinematicExtended = 3
 }
 
+enum PlatformPhotoCaptureReadiness: Int, CaseIterable {
+  case sessionNotRunning = 0
+  case ready = 1
+  case notReadyMomentarily = 2
+  case notReadyWaitingForCapture = 3
+  case notReadyWaitingForProcessing = 4
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformCameraDescription: Hashable, CustomStringConvertible {
   /// The name of the camera device.
@@ -711,18 +719,24 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
       }
       return nil
     case 139:
-      return PlatformCameraDescription.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PlatformPhotoCaptureReadiness(rawValue: enumResultAsInt)
+      }
+      return nil
     case 140:
-      return PlatformCameraState.fromList(self.readValue() as! [Any?])
+      return PlatformCameraDescription.fromList(self.readValue() as! [Any?])
     case 141:
-      return PlatformCameraImageData.fromList(self.readValue() as! [Any?])
+      return PlatformCameraState.fromList(self.readValue() as! [Any?])
     case 142:
-      return PlatformCameraImagePlane.fromList(self.readValue() as! [Any?])
+      return PlatformCameraImageData.fromList(self.readValue() as! [Any?])
     case 143:
-      return PlatformMediaSettings.fromList(self.readValue() as! [Any?])
+      return PlatformCameraImagePlane.fromList(self.readValue() as! [Any?])
     case 144:
-      return PlatformPoint.fromList(self.readValue() as! [Any?])
+      return PlatformMediaSettings.fromList(self.readValue() as! [Any?])
     case 145:
+      return PlatformPoint.fromList(self.readValue() as! [Any?])
+    case 146:
       return PlatformSize.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -762,26 +776,29 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlatformVideoStabilizationMode {
       super.writeByte(138)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformCameraDescription {
+    } else if let value = value as? PlatformPhotoCaptureReadiness {
       super.writeByte(139)
-      super.writeValue(value.toList())
-    } else if let value = value as? PlatformCameraState {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PlatformCameraDescription {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformCameraImageData {
+    } else if let value = value as? PlatformCameraState {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformCameraImagePlane {
+    } else if let value = value as? PlatformCameraImageData {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformMediaSettings {
+    } else if let value = value as? PlatformCameraImagePlane {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPoint {
+    } else if let value = value as? PlatformMediaSettings {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformSize {
+    } else if let value = value as? PlatformPoint {
       super.writeByte(145)
+      super.writeValue(value.toList())
+    } else if let value = value as? PlatformSize {
+      super.writeByte(146)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -842,7 +859,8 @@ protocol CameraApi {
   func takePicture(completion: @escaping (Result<String, Error>) -> Void)
   /// Hauseful patch: takes a picture with the given output settings and
   /// metadata, written to disk once, and returns the path to the resulting
-  /// file.
+  /// file. If [captureId] is provided, [CameraEventApi.photoCaptured] is
+  /// emitted with it once the sensor finishes capturing (`didCapturePhotoFor`).
   func takePictureWithOptions(
     maxLongSide: Int64?, jpegQuality: Int64, rotationDegrees: Int64, latitude: Double?,
     longitude: Double?, captureId: Int64?, completion: @escaping (Result<String, Error>) -> Void)
@@ -1115,7 +1133,8 @@ class CameraApiSetup {
     }
     /// Hauseful patch: takes a picture with the given output settings and
     /// metadata, written to disk once, and returns the path to the resulting
-    /// file.
+    /// file. If [captureId] is provided, [CameraEventApi.photoCaptured] is
+    /// emitted with it once the sensor finishes capturing (`didCapturePhotoFor`).
     let takePictureWithOptionsChannel = FlutterBasicMessageChannel(
       name:
         "dev.flutter.pigeon.camera_avfoundation.CameraApi.takePictureWithOptions\(channelSuffix)",
@@ -1727,9 +1746,15 @@ protocol CameraEventApiProtocol {
   /// handling a specific HostApi call, such as during streaming.
   func error(message messageArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
   /// Hauseful patch: called once the native camera finishes capturing a photo
-  /// on the sensor (`didCapturePhotoFor`) for `captureIdArg`.
+  /// on the sensor (`didCapturePhotoFor`) for [captureId], before post-processing and disk I/O.
   func photoCaptured(
     captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// Hauseful patch: called when the camera's readiness to start another
+  /// photo changes (`AVCapturePhotoOutputReadinessCoordinator`, iOS 17+), and
+  /// once with the current readiness when tracking starts.
+  func photoCaptureReadinessChanged(
+    readiness readinessArg: PlatformPhotoCaptureReadiness,
+    completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class CameraEventApi: CameraEventApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -1791,7 +1816,7 @@ class CameraEventApi: CameraEventApiProtocol {
     }
   }
   /// Hauseful patch: called once the native camera finishes capturing a photo
-  /// on the sensor (`didCapturePhotoFor`) for `captureIdArg`.
+  /// on the sensor (`didCapturePhotoFor`) for [captureId], before post-processing and disk I/O.
   func photoCaptured(
     captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void
   ) {
@@ -1800,6 +1825,32 @@ class CameraEventApi: CameraEventApiProtocol {
     let channel = FlutterBasicMessageChannel(
       name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([captureIdArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  /// Hauseful patch: called when the camera's readiness to start another
+  /// photo changes (`AVCapturePhotoOutputReadinessCoordinator`, iOS 17+), and
+  /// once with the current readiness when tracking starts.
+  func photoCaptureReadinessChanged(
+    readiness readinessArg: PlatformPhotoCaptureReadiness,
+    completion: @escaping (Result<Void, PigeonError>) -> Void
+  ) {
+    let channelName: String =
+      "dev.flutter.pigeon.camera_avfoundation.CameraEventApi.photoCaptureReadinessChanged\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(
+      name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([readinessArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

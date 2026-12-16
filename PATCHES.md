@@ -28,6 +28,7 @@ git diff upstream main -- camera_platform_interface camera_android_camerax camer
 4. **Android preview stabilization** (Android 13+) offered as a second stabilization level.
 5. **Android honors the video bitrate** passed in `MediaSettings.videoBitrate`.
 6. **Photo capture options:** a photo can come out of the camera already final, with a largest side, a JPEG quality, an orientation and a GPS position, written to disk once.
+7. **Photo capture readiness on iOS 17+:** an app can tell when the camera can start another photo right away (section 6).
 
 Nothing else is changed: focus, zoom, flash and every other behavior are the official code. `takePicture` works as before, except that on Android it shares the photo output settings of change 6 (see there).
 
@@ -157,6 +158,26 @@ Reduce per-shot latency on Android and iOS without degrading photo quality, and 
 **Tests:**
 - Updated `camera_platform_interface_test.dart`, Mockito mocks (`android_camera_camerax_test.mocks.dart`, `avfoundation_camera_test.mocks.dart`), existing `ImageCapture` test overrides (`android_camera_camerax_test.dart`, `preview_rotation_test.dart`), and Swift mocks (`MockCapturePhotoOutput.swift`, `MockCamera.swift`).
 - Added unit tests for `isBound` caching, eager flash sync/dedup (including a redundant torch call), ZSL + bind fallback (in `initializeCamera`, and in `startVideoCapturing` with a locked rotation; a bind error that isn't a `PlatformException` is rethrown), Android `onPhotoCaptured` timing (`onImageSaved`), a throwing `onPhotoCaptured` on both platforms, iOS `photoCaptured` / `didCapturePhotoFor`, a capture still pending at `dispose` on iOS, and responsive capture after switching cameras while recording across Dart (`android_camera_camerax_test.dart`, `avfoundation_camera_test.dart`), Java/Robolectric (`ImageCaptureTest.java`, `CameraInfoTest.java`), and Swift XCTest (`CameraStartTests.swift`, `SavePhotoDelegateTests.swift`, `PhotoCaptureTests.swift`, `CameraPluginDelegatingMethodTests.swift`).
+
+## 6. Photo capture readiness (iOS 17+; all three packages)
+
+Lets an app know when the camera can start another photo right away, so it can accept the next shutter tap while earlier photos are still processing, as iOS's responsive capture allows, without asking for a photo the camera would only take later.
+
+**API** (`camera_platform_interface`):
+- `PhotoCaptureReadiness` (`lib/src/types/photo_capture_readiness.dart`): `sessionNotRunning`, `ready`, `notReadyMomentarily`, `notReadyWaitingForCapture` and `notReadyWaitingForProcessing`, mirroring `AVCapturePhotoOutput.CaptureReadiness`.
+- `PhotoCaptureReadinessChangedEvent(cameraId, readiness)` (`lib/src/events/camera_event.dart`).
+- `CameraPlatform.onPhotoCaptureReadinessChanged(cameraId)`: emits nothing by default, so implementations that can't tell (Android, web) give no basis to start a photo before the previous one finishes.
+
+**iOS** (`camera_avfoundation`):
+- `PhotoCaptureReadinessTracker.swift`: a `PhotoCaptureReadinessTracker` protocol and, on iOS 17+, a tracker backed by `AVCapturePhotoOutputReadinessCoordinator`. It reports the current readiness when created and each change after.
+- `CameraConfiguration.swift`: `photoCaptureReadinessTrackerFactory`, which builds that tracker on iOS 17+ and nothing before (tests inject a mock).
+- `DefaultCamera.swift`: `start()` creates the tracker once (the photo output is never replaced) and forwards each readiness to `CameraEventApi.photoCaptureReadinessChanged` on the main queue. `captureToFile` calls `startTrackingCaptureRequest(using:)` right before `capturePhoto`, with the same settings.
+- `avfoundation_camera.dart`: `HostCameraMessageHandler.photoCaptureReadinessChanged` broadcasts the event. `AVFoundationCamera` keeps each camera's latest readiness and gives it first to every new `onPhotoCaptureReadinessChanged` listener, so one added after `initializeCamera` still learns the current state. `dispose` forgets it.
+- Pigeon: `PlatformPhotoCaptureReadiness` and `CameraEventApi.photoCaptureReadinessChanged` in `pigeons/messages.dart`. `messages.g.dart` and `Messages.swift` are regenerated with Pigeon 27.3.2, then `dart format --page-width 100` and `swift-format`. Regenerating also replaced earlier hand edits: their doc comments now match `pigeons/messages.dart`, and `takePictureWithOptions`'s `captureId` is a nullable positional parameter, as declared there, rather than optional.
+
+**Android:** unchanged; it inherits the empty stream.
+
+**Tests:** the event and the default stream (`camera_event_test.dart`, `camera_platform_interface_test.dart`); forwarding, the latest readiness for a late listener, and `dispose` (`avfoundation_camera_test.dart`); and in XCTest, one tracker per camera reporting on the main queue (`CameraStartTests.swift`), tracking each request before it is made, and capturing with no tracker as before iOS 17 (`PhotoCaptureTests.swift`). `MockPhotoCaptureReadinessTracker` lives in `MockCapturePhotoOutput.swift`, so the example's test target needs no new file.
 
 ## What is not changed
 

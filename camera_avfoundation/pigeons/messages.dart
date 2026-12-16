@@ -73,6 +73,15 @@ enum PlatformResolutionPreset {
 
 enum PlatformVideoStabilizationMode { off, standard, cinematic, cinematicExtended }
 
+// Hauseful patch: Pigeon version of PhotoCaptureReadiness.
+enum PlatformPhotoCaptureReadiness {
+  sessionNotRunning,
+  ready,
+  notReadyMomentarily,
+  notReadyWaitingForCapture,
+  notReadyWaitingForProcessing,
+}
+
 // Pigeon version of CameraDescription.
 class PlatformCameraDescription {
   PlatformCameraDescription({
@@ -403,4 +412,10 @@ abstract class CameraEventApi {
   /// on the sensor (`didCapturePhotoFor`) for [captureId], before post-processing and disk I/O.
   @ObjCSelector('reportPhotoCaptured:')
   void photoCaptured(int captureId);
+
+  /// Hauseful patch: called when the camera's readiness to start another
+  /// photo changes (`AVCapturePhotoOutputReadinessCoordinator`, iOS 17+), and
+  /// once with the current readiness when tracking starts.
+  @ObjCSelector('reportPhotoCaptureReadinessChanged:')
+  void photoCaptureReadinessChanged(PlatformPhotoCaptureReadiness readiness);
 }

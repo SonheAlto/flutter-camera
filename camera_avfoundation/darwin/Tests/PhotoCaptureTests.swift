@@ -447,4 +447,56 @@ final class PhotoCaptureTests: XCTestCase {
 
     waitForExpectations(timeout: 30, handler: nil)
   }
+
+  // Hauseful patch: the readiness tracker hears of each request before it is made.
+  func testCaptureToFile_startsTrackingTheRequestBeforeCapturingWithTheSameSettings() {
+    let captureSessionQueue = DispatchQueue(label: "capture_session_queue")
+    captureSessionQueue.setSpecific(
+      key: captureSessionQueueSpecificKey, value: captureSessionQueueSpecificValue)
+    let tracker = MockPhotoCaptureReadinessTracker()
+    let configuration = CameraTestUtils.createTestCameraConfiguration()
+    configuration.captureSessionQueue = captureSessionQueue
+    configuration.photoCaptureReadinessTrackerFactory = { _, _ in tracker }
+    let cam = CameraTestUtils.createTestCamera(configuration)
+
+    let captured = expectation(description: "The photo is requested after tracking starts.")
+    let mockOutput = MockCapturePhotoOutput()
+    mockOutput.capturePhotoWithSettingsStub = { settings, _ in
+      XCTAssertEqual(tracker.trackedSettingsIDs, [settings.uniqueID])
+      captured.fulfill()
+    }
+    cam.capturePhotoOutput = mockOutput
+    cam.start()
+
+    captureSessionQueue.async {
+      cam.captureToFile(options: nil, captureId: nil) { _ in }
+    }
+
+    waitForExpectations(timeout: 30, handler: nil)
+  }
+
+  func testCaptureToFile_capturesWithoutReadinessTracker() {
+    let captureSessionQueue = DispatchQueue(label: "capture_session_queue")
+    captureSessionQueue.setSpecific(
+      key: captureSessionQueueSpecificKey, value: captureSessionQueueSpecificValue)
+    let configuration = CameraTestUtils.createTestCameraConfiguration()
+    configuration.captureSessionQueue = captureSessionQueue
+    // As before iOS 17, which has no readiness coordinator.
+    configuration.photoCaptureReadinessTrackerFactory = { _, _ in nil }
+    let cam = CameraTestUtils.createTestCamera(configuration)
+
+    let captured = expectation(description: "The photo is still requested.")
+    let mockOutput = MockCapturePhotoOutput()
+    mockOutput.capturePhotoWithSettingsStub = { _, _ in
+      captured.fulfill()
+    }
+    cam.capturePhotoOutput = mockOutput
+    cam.start()
+
+    captureSessionQueue.async {
+      cam.captureToFile(options: nil, captureId: nil) { _ in }
+    }
+
+    waitForExpectations(timeout: 30, handler: nil)
+  }
 }
