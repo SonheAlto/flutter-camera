@@ -125,8 +125,6 @@ class PigeonOverrides {
     CameraXFlashMode? flashMode,
     int? jpegQuality,
     bool? useZeroShutterLag,
-    void Function(ImageCapture pigeon_instance, int captureId)?
-    onCaptureStarted,
   })?
   imageCapture_new;
 
@@ -5158,8 +5156,6 @@ class ImageCapture extends UseCase {
     CameraXFlashMode? flashMode,
     int? jpegQuality,
     bool? useZeroShutterLag,
-    void Function(ImageCapture pigeon_instance, int captureId)?
-    onCaptureStarted,
   }) {
     if (PigeonOverrides.imageCapture_new != null) {
       return PigeonOverrides.imageCapture_new!(
@@ -5168,7 +5164,6 @@ class ImageCapture extends UseCase {
         flashMode: flashMode,
         jpegQuality: jpegQuality,
         useZeroShutterLag: useZeroShutterLag,
-        onCaptureStarted: onCaptureStarted,
       );
     }
     return ImageCapture.pigeon_new(
@@ -5179,7 +5174,6 @@ class ImageCapture extends UseCase {
       flashMode: flashMode,
       jpegQuality: jpegQuality,
       useZeroShutterLag: useZeroShutterLag,
-      onCaptureStarted: onCaptureStarted,
     );
   }
 
@@ -5192,7 +5186,6 @@ class ImageCapture extends UseCase {
     CameraXFlashMode? flashMode,
     int? jpegQuality,
     bool? useZeroShutterLag,
-    this.onCaptureStarted,
   }) : super.pigeon_detached() {
     final int pigeonVar_instanceIdentifier = pigeon_instanceManager
         .addDartCreatedInstance(this);
@@ -5240,7 +5233,6 @@ class ImageCapture extends UseCase {
     super.pigeon_binaryMessenger,
     super.pigeon_instanceManager,
     this.resolutionSelector,
-    this.onCaptureStarted,
   }) : super.pigeon_detached();
 
   late final _PigeonInternalProxyApiBaseCodec _pigeonVar_codecImageCapture =
@@ -5248,19 +5240,12 @@ class ImageCapture extends UseCase {
 
   final ResolutionSelector? resolutionSelector;
 
-  /// Hauseful patch: invoked when native CameraX reports shutter capture start
-  /// (`OnImageSavedCallback.onCaptureStarted`) for a capture started with [captureId].
-  final void Function(ImageCapture pigeon_instance, int captureId)?
-  onCaptureStarted;
-
   static void pigeon_setUpMessageHandlers({
     bool pigeon_clearHandlers = false,
     BinaryMessenger? pigeon_binaryMessenger,
     PigeonInstanceManager? pigeon_instanceManager,
     ImageCapture Function(ResolutionSelector? resolutionSelector)?
     pigeon_newInstance,
-    void Function(ImageCapture pigeon_instance, int captureId)?
-    onCaptureStarted,
   }) {
     final _PigeonInternalProxyApiBaseCodec pigeonChannelCodec =
         _PigeonInternalProxyApiBaseCodec(
@@ -5300,47 +5285,6 @@ class ImageCapture extends UseCase {
                       ),
                   arg_pigeon_instanceIdentifier!,
                 );
-            return wrapResponse(empty: true);
-          } on PlatformException catch (e) {
-            return wrapResponse(error: e);
-          } catch (e) {
-            return wrapResponse(
-              error: PlatformException(code: 'error', message: e.toString()),
-            );
-          }
-        });
-      }
-    }
-    {
-      final pigeonVar_channel = BasicMessageChannel<Object?>(
-        'dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted',
-        pigeonChannelCodec,
-        binaryMessenger: binaryMessenger,
-      );
-      if (pigeon_clearHandlers) {
-        pigeonVar_channel.setMessageHandler(null);
-      } else {
-        pigeonVar_channel.setMessageHandler((Object? message) async {
-          assert(
-            message != null,
-            'Argument for dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted was null.',
-          );
-          final List<Object?> args = (message as List<Object?>?)!;
-          final ImageCapture? arg_pigeon_instance = (args[0] as ImageCapture?);
-          assert(
-            arg_pigeon_instance != null,
-            'Argument for dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted was null, expected non-null ImageCapture.',
-          );
-          final int? arg_captureId = (args[1] as int?);
-          assert(
-            arg_captureId != null,
-            'Argument for dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted was null, expected non-null int.',
-          );
-          try {
-            (onCaptureStarted ?? arg_pigeon_instance!.onCaptureStarted)?.call(
-              arg_pigeon_instance!,
-              arg_captureId!,
-            );
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
@@ -5425,9 +5369,8 @@ class ImageCapture extends UseCase {
     SystemServicesManager systemServicesManager,
     double? latitude,
     double? longitude,
-    int rotationDegrees, [
-    int? captureId,
-  ]) async {
+    int rotationDegrees,
+  ) async {
     final _PigeonInternalProxyApiBaseCodec pigeonChannelCodec =
         _pigeonVar_codecImageCapture;
     final BinaryMessenger? pigeonVar_binaryMessenger = pigeon_binaryMessenger;
@@ -5445,7 +5388,6 @@ class ImageCapture extends UseCase {
         latitude,
         longitude,
         rotationDegrees,
-        captureId,
       ],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
@@ -5502,7 +5444,6 @@ class ImageCapture extends UseCase {
       pigeon_binaryMessenger: pigeon_binaryMessenger,
       pigeon_instanceManager: pigeon_instanceManager,
       resolutionSelector: resolutionSelector,
-      onCaptureStarted: onCaptureStarted,
     );
   }
 }

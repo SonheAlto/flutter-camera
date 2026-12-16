@@ -1726,9 +1726,9 @@ protocol CameraEventApiProtocol {
   /// This should be used for errors that occur outside of the context of
   /// handling a specific HostApi call, such as during streaming.
   func error(message messageArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
-  /// Hauseful patch: called when the native camera starts capturing a photo
-  /// requested with `captureIdArg`.
-  func captureStarted(
+  /// Hauseful patch: called once the native camera finishes capturing a photo
+  /// on the sensor (`didCapturePhotoFor`) for `captureIdArg`.
+  func photoCaptured(
     captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class CameraEventApi: CameraEventApiProtocol {
@@ -1790,13 +1790,13 @@ class CameraEventApi: CameraEventApiProtocol {
       }
     }
   }
-  /// Hauseful patch: called when the native camera starts capturing a photo
-  /// requested with `captureIdArg`.
-  func captureStarted(
+  /// Hauseful patch: called once the native camera finishes capturing a photo
+  /// on the sensor (`didCapturePhotoFor`) for `captureIdArg`.
+  func photoCaptured(
     captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void
   ) {
     let channelName: String =
-      "dev.flutter.pigeon.camera_avfoundation.CameraEventApi.captureStarted\(messageChannelSuffix)"
+      "dev.flutter.pigeon.camera_avfoundation.CameraEventApi.photoCaptured\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(
       name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([captureIdArg] as [Any?]) { response in

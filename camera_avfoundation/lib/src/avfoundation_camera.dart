@@ -57,9 +57,9 @@ class AVFoundationCamera extends CameraPlatform {
   final Map<int, HostCameraMessageHandler> hostCameraHandlers = <int, HostCameraMessageHandler>{};
 
   /// Hauseful patch: per-capture callbacks keyed by `captureId` for native
-  /// `captureStarted` events.
+  /// `photoCaptured` events.
   final Map<int, ({int cameraId, void Function() callback})>
-  _captureStartedCallbacks = <int, ({int cameraId, void Function() callback})>{};
+  _photoCapturedCallbacks = <int, ({int cameraId, void Function() callback})>{};
   int _nextCaptureId = 0;
 
   // The stream to receive frames from the native code.
@@ -140,7 +140,7 @@ class AVFoundationCamera extends CameraPlatform {
 
   @override
   Future<void> dispose(int cameraId) async {
-    _captureStartedCallbacks.removeWhere(
+    _photoCapturedCallbacks.removeWhere(
       (_, ({int cameraId, void Function() callback}) entry) =>
           entry.cameraId == cameraId,
     );
@@ -212,18 +212,18 @@ class AVFoundationCamera extends CameraPlatform {
   Future<XFile> takePictureWithMetadata(
     int cameraId,
     PhotoCaptureMetadata metadata, {
-    void Function()? onCaptureStarted,
+    void Function()? onPhotoCaptured,
   }) async {
     int? captureId;
-    if (onCaptureStarted != null) {
+    if (onPhotoCaptured != null) {
       hostCameraHandlers.putIfAbsent(
         cameraId,
         () => _createHostCameraMessageHandler(cameraId),
       );
       captureId = _nextCaptureId++;
-      _captureStartedCallbacks[captureId] = (
+      _photoCapturedCallbacks[captureId] = (
         cameraId: cameraId,
-        callback: onCaptureStarted,
+        callback: onPhotoCaptured,
       );
     }
 
@@ -239,7 +239,7 @@ class AVFoundationCamera extends CameraPlatform {
       return XFile(path);
     } finally {
       if (captureId != null) {
-        _captureStartedCallbacks.remove(captureId);
+        _photoCapturedCallbacks.remove(captureId);
       }
     }
   }
@@ -249,8 +249,8 @@ class AVFoundationCamera extends CameraPlatform {
     return HostCameraMessageHandler(
       cameraId,
       cameraEventStreamController,
-      onCaptureStarted: (int captureId) {
-        weakThis.target?._captureStartedCallbacks.remove(captureId)?.callback();
+      onPhotoCaptured: (int captureId) {
+        weakThis.target?._photoCapturedCallbacks.remove(captureId)?.callback();
       },
     );
   }
@@ -693,8 +693,8 @@ class HostCameraMessageHandler implements CameraEventApi {
   HostCameraMessageHandler(
     this.cameraId,
     this.streamController, {
-    void Function(int captureId)? onCaptureStarted,
-  }) : _onCaptureStarted = onCaptureStarted {
+    void Function(int captureId)? onPhotoCaptured,
+  }) : _onPhotoCaptured = onPhotoCaptured {
     CameraEventApi.setUp(this, messageChannelSuffix: cameraId.toString());
   }
 
@@ -710,11 +710,11 @@ class HostCameraMessageHandler implements CameraEventApi {
   /// host platform.
   final StreamController<CameraEvent> streamController;
 
-  final void Function(int captureId)? _onCaptureStarted;
+  final void Function(int captureId)? _onPhotoCaptured;
 
   @override
-  void captureStarted(int captureId) {
-    _onCaptureStarted?.call(captureId);
+  void photoCaptured(int captureId) {
+    _onPhotoCaptured?.call(captureId);
   }
 
   @override

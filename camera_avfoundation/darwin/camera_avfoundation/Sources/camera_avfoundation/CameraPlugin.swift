@@ -371,7 +371,7 @@ extension CameraPlugin: CameraApi {
     }
   }
 
-  // Hauseful patch: photo capture options and optional captureId for shutter-start callback.
+  // Hauseful patch: photo capture options and optional captureId for sensor-captured callback.
   func takePictureWithOptions(
     maxLongSide: Int64?, jpegQuality: Int64, rotationDegrees: Int64, latitude: Double?,
     longitude: Double?, captureId: Int64?, completion: @escaping (Result<String, Error>) -> Void

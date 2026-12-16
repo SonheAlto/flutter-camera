@@ -199,7 +199,6 @@ void main() {
           ResolutionSelector? resolutionSelector,
           int? jpegQuality,
           bool? useZeroShutterLag,
-          void Function(ImageCapture, int)? onCaptureStarted,
         }) {
           final mockImageCapture = MockImageCapture();
           when(
@@ -635,7 +634,6 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
             bool? useZeroShutterLag,
-            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -1331,7 +1329,6 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
             bool? useZeroShutterLag,
-            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -1832,7 +1829,6 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
             bool? useZeroShutterLag,
-            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -2259,7 +2255,6 @@ void main() {
           ResolutionSelector? resolutionSelector,
           int? jpegQuality,
           bool? useZeroShutterLag,
-          void Function(ImageCapture, int)? onCaptureStarted,
         }) => mockImageCapture;
     PigeonOverrides.recorder_new =
         ({
@@ -3431,7 +3426,6 @@ void main() {
             int? targetRotation,
             int? jpegQuality,
             bool? useZeroShutterLag,
-            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -3697,7 +3691,6 @@ void main() {
             int? targetRotation,
             int? jpegQuality,
             bool? useZeroShutterLag,
-            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -3984,7 +3977,6 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
-              void Function(ImageCapture, int)? onCaptureStarted,
             }) {
               capturedJpegQuality = jpegQuality;
               return MockImageCapture();
@@ -4049,7 +4041,6 @@ void main() {
             -23.5,
             -46.6,
             -90,
-            null,
           ),
         ).thenAnswer((_) async => testPicturePath);
 
@@ -4086,14 +4077,13 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
-              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         when(
           mockProcessCameraProvider.isBound(mockImageCapture),
         ).thenAnswer((_) async => false);
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
+          mockImageCapture.takePictureWithMetadata(any, any, any, any),
         ).thenAnswer((_) async => '/tmp/cap.jpg');
 
         final int cameraId = await camera.createCamera(
@@ -4126,7 +4116,6 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
-              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         final int cameraId = await camera.createCamera(
@@ -4140,7 +4129,7 @@ void main() {
           mockProcessCameraProvider.isBound(mockImageCapture),
         ).thenAnswer((_) async => true);
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
+          mockImageCapture.takePictureWithMetadata(any, any, any, any),
         ).thenAnswer((_) async => '/tmp/cap.jpg');
 
         await camera.setFlashMode(cameraId, FlashMode.always);
@@ -4178,7 +4167,6 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
-              void Function(ImageCapture, int)? onCaptureStarted,
             }) {
               zslFlags.add(useZeroShutterLag);
               return useZeroShutterLag == true
@@ -4223,11 +4211,10 @@ void main() {
     );
 
     test(
-      'takePictureWithMetadata invokes onCaptureStarted callback matching native captureId',
+      'takePictureWithMetadata waits for onImageSaved before invoking onPhotoCaptured',
       () async {
         final camera = AndroidCameraCameraX();
         setUpCameraCreation(camera);
-        late void Function(ImageCapture, int) nativeOnCaptureStarted;
         final mockImageCapture = MockImageCapture();
         PigeonOverrides.imageCapture_new =
             ({
@@ -4236,11 +4223,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
-              void Function(ImageCapture, int)? onCaptureStarted,
-            }) {
-              nativeOnCaptureStarted = onCaptureStarted!;
-              return mockImageCapture;
-            };
+            }) => mockImageCapture;
 
         await camera.createCamera(testCameraDescription, ResolutionPreset.high);
         camera.captureOrientationLocked = true;
@@ -4250,34 +4233,60 @@ void main() {
 
         final completer = Completer<String>();
         when(
-          mockImageCapture.takePictureWithMetadata(
-            any,
-            any,
-            any,
-            any,
-            any,
-          ),
-        ).thenAnswer((Invocation invocation) {
-          final captureId = invocation.positionalArguments[4] as int?;
-          if (captureId != null) {
-            nativeOnCaptureStarted(mockImageCapture, captureId);
-          }
-          return completer.future;
-        });
+          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+        ).thenAnswer((_) => completer.future);
 
-        var startedCount = 0;
+        var capturedCount = 0;
         final Future<XFile> future = camera.takePictureWithMetadata(
           1,
           PhotoCaptureMetadata(),
-          onCaptureStarted: () => startedCount++,
+          onPhotoCaptured: () => capturedCount++,
         );
 
         await pumpEventQueue();
-        expect(startedCount, 1);
+        expect(capturedCount, 0);
 
         completer.complete('/tmp/photo.jpg');
         final XFile file = await future;
+        expect(capturedCount, 1);
         expect(file.path, '/tmp/photo.jpg');
+      },
+    );
+
+    test(
+      'takePictureWithMetadata does not invoke onPhotoCaptured when native capture fails',
+      () async {
+        final camera = AndroidCameraCameraX();
+        setUpCameraCreation(camera);
+        final mockImageCapture = MockImageCapture();
+        PigeonOverrides.imageCapture_new =
+            ({
+              int? targetRotation,
+              CameraXFlashMode? flashMode,
+              ResolutionSelector? resolutionSelector,
+              int? jpegQuality,
+              bool? useZeroShutterLag,
+            }) => mockImageCapture;
+
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        camera.captureOrientationLocked = true;
+        when(
+          camera.processCameraProvider!.isBound(mockImageCapture),
+        ).thenAnswer((_) async => true);
+        when(
+          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+        ).thenAnswer((_) async => throw Exception('capture failed'));
+
+        var capturedCount = 0;
+        await expectLater(
+          () => camera.takePictureWithMetadata(
+            1,
+            PhotoCaptureMetadata(),
+            onPhotoCaptured: () => capturedCount++,
+          ),
+          throwsException,
+        );
+        expect(capturedCount, 0);
       },
     );
   });

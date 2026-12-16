@@ -478,7 +478,7 @@ void main() {
           () => cameraPlatform.takePictureWithMetadata(
             1,
             PhotoCaptureMetadata(),
-            onCaptureStarted: () {},
+            onPhotoCaptured: () {},
           ),
           throwsUnimplementedError,
         );

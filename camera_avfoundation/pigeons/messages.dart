@@ -243,8 +243,8 @@ abstract class CameraApi {
 
   /// Hauseful patch: takes a picture with the given output settings and
   /// metadata, written to disk once, and returns the path to the resulting
-  /// file. If [captureId] is provided, [CameraEventApi.captureStarted] is
-  /// emitted with it when the camera actually starts capturing.
+  /// file. If [captureId] is provided, [CameraEventApi.photoCaptured] is
+  /// emitted with it once the sensor finishes capturing (`didCapturePhotoFor`).
   @async
   String takePictureWithOptions(
     int? maxLongSide,
@@ -399,8 +399,8 @@ abstract class CameraEventApi {
   @ObjCSelector('reportError:')
   void error(String message);
 
-  /// Hauseful patch: called when the native camera starts capturing a photo
-  /// requested with [captureId] (before disk write finishes).
-  @ObjCSelector('reportCaptureStarted:')
-  void captureStarted(int captureId);
+  /// Hauseful patch: called once the native camera finishes capturing a photo
+  /// on the sensor (`didCapturePhotoFor`) for [captureId], before post-processing and disk I/O.
+  @ObjCSelector('reportPhotoCaptured:')
+  void photoCaptured(int captureId);
 }

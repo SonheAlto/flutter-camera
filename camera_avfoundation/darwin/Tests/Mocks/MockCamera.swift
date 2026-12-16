@@ -135,7 +135,7 @@ final class MockCamera: NSObject, Camera {
     captureToFileStub?(completion)
   }
 
-  // Hauseful patch: photo capture options and optional captureId for shutter-start callback.
+  // Hauseful patch: photo capture options and optional captureId for sensor-captured callback.
   func captureToFile(
     options: PhotoCaptureOptions?,
     captureId: Int64?,

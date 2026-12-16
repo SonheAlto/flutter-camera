@@ -828,7 +828,7 @@ final class DefaultCamera: NSObject, Camera {
   // Hauseful patch: `options` sets the photo's JPEG quality here and its size
   // and metadata in `SavePhotoDelegate`, before it is written. A photo taken
   // with options is always JPEG. When `captureId` is provided, `dartAPI` is
-  // notified as soon as `willCapturePhotoFor` runs.
+  // notified once `didCapturePhotoFor` runs (after exposure, before I/O).
   func captureToFile(
     options: PhotoCaptureOptions?,
     captureId: Int64?,
@@ -882,11 +882,11 @@ final class DefaultCamera: NSObject, Camera {
       return
     }
 
-    let onCaptureStarted: (() -> Void)? = captureId.map { id in
+    let onPhotoCaptured: (() -> Void)? = captureId.map { id in
       { [weak self] in
         ensureToRunOnMainQueue { [weak self] in
-          self?.dartAPI?.captureStarted(captureId: id) { _ in
-            // Ignore any errors, as this is just a best-effort shutter signal.
+          self?.dartAPI?.photoCaptured(captureId: id) { _ in
+            // Ignore any errors, as this is just a best-effort sensor-captured signal.
           }
         }
       }
@@ -896,7 +896,7 @@ final class DefaultCamera: NSObject, Camera {
       path: path,
       ioQueue: photoIOQueue,
       options: options,
-      onCaptureStarted: onCaptureStarted,
+      onPhotoCaptured: onPhotoCaptured,
       completionHandler: { [weak self] path, error in
         guard let strongSelf = self else { return }
 

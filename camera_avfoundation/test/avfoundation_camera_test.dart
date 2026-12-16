@@ -424,7 +424,7 @@ void main() {
     );
 
     test(
-      'Should forward captureId and fire onCaptureStarted when native reports captureStarted',
+      'Should forward captureId and fire onPhotoCaptured when native reports photoCaptured',
       () async {
         const stubPath = '/test/path.jpg';
         final completer = Completer<String>();
@@ -440,23 +440,23 @@ void main() {
         ).thenAnswer((Invocation invocation) {
           final captureId = invocation.positionalArguments[5] as int?;
           if (captureId != null) {
-            camera.hostCameraHandlers[cameraId]!.captureStarted(captureId);
+            camera.hostCameraHandlers[cameraId]!.photoCaptured(captureId);
           }
           return completer.future;
         });
 
-        var startedCount = 0;
+        var capturedCount = 0;
         final Future<XFile> future = camera.takePictureWithMetadata(
           cameraId,
           PhotoCaptureMetadata(),
-          onCaptureStarted: () => startedCount++,
+          onPhotoCaptured: () => capturedCount++,
         );
 
-        expect(startedCount, 1);
+        expect(capturedCount, 1);
 
         // Stale or unknown captureIds are ignored safely.
-        camera.hostCameraHandlers[cameraId]!.captureStarted(99999);
-        expect(startedCount, 1);
+        camera.hostCameraHandlers[cameraId]!.photoCaptured(99999);
+        expect(capturedCount, 1);
 
         completer.complete(stubPath);
         final XFile file = await future;

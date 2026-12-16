@@ -150,12 +150,6 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// Hauseful patch: whether [imageCapture] was built with ZSL enabled.
   bool _usingZeroShutterLag = false;
 
-  /// Hauseful patch: per-capture callbacks keyed by `captureId` for native
-  /// `onCaptureStarted` events.
-  final Map<int, void Function()> _captureStartedCallbacks =
-      <int, void Function()>{};
-  int _nextCaptureId = 0;
-
   /// The flash mode currently configured for [imageCapture].
   CameraXFlashMode? _currentFlashMode;
 
@@ -436,7 +430,6 @@ class AndroidCameraCameraX extends CameraPlatform {
     processCameraProvider ??= await ProcessCameraProvider.getInstance();
     unawaited(processCameraProvider!.unbindAll());
     _clearImageCaptureBindingCache();
-    _captureStartedCallbacks.clear();
 
     // Configure Preview instance.
     preview = Preview(
@@ -595,7 +588,6 @@ class AndroidCameraCameraX extends CameraPlatform {
   @override
   Future<void> dispose(int cameraId) async {
     _clearImageCaptureBindingCache();
-    _captureStartedCallbacks.clear();
     _usingZeroShutterLag = false;
     await preview?.releaseSurfaceProvider();
     await liveCameraState?.removeObservers();
@@ -1164,35 +1156,25 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// Hauseful patch: captures an image with [metadata] written into it.
   ///
   /// CameraX writes the location in the same save; the orientation is
-  /// adjusted in the EXIF alone, without re-encoding the image.
+  /// adjusted in the EXIF alone, without re-encoding the image. On Android,
+  /// [onPhotoCaptured] waits for `onImageSaved` to complete rather than firing
+  /// on `onCaptureStarted()`.
   @override
   Future<XFile> takePictureWithMetadata(
     int cameraId,
     PhotoCaptureMetadata metadata, {
-    void Function()? onCaptureStarted,
+    void Function()? onPhotoCaptured,
   }) async {
     await _prepareImageCaptureForShot(cameraId);
 
-    int? captureId;
-    if (onCaptureStarted != null) {
-      captureId = _nextCaptureId++;
-      _captureStartedCallbacks[captureId] = onCaptureStarted;
-    }
-
-    try {
-      final String picturePath = await imageCapture!.takePictureWithMetadata(
-        systemServicesManager,
-        metadata.latitude,
-        metadata.longitude,
-        metadata.rotationDegrees,
-        captureId,
-      );
-      return XFile(picturePath);
-    } finally {
-      if (captureId != null) {
-        _captureStartedCallbacks.remove(captureId);
-      }
-    }
+    final String picturePath = await imageCapture!.takePictureWithMetadata(
+      systemServicesManager,
+      metadata.latitude,
+      metadata.longitude,
+      metadata.rotationDegrees,
+    );
+    onPhotoCaptured?.call();
+    return XFile(picturePath);
   }
 
   ImageCapture _buildImageCapture({
@@ -1200,15 +1182,11 @@ class AndroidCameraCameraX extends CameraPlatform {
     required int targetRotation,
     required bool useZeroShutterLag,
   }) {
-    final weakThis = WeakReference<AndroidCameraCameraX>(this);
     return ImageCapture(
       resolutionSelector: resolutionSelector,
       targetRotation: targetRotation,
       jpegQuality: _photoOutputSettings.jpegQuality,
       useZeroShutterLag: useZeroShutterLag,
-      onCaptureStarted: (_, int captureId) {
-        weakThis.target?._captureStartedCallbacks.remove(captureId)?.call();
-      },
     );
   }
 

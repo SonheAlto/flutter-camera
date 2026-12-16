@@ -399,30 +399,30 @@ final class PhotoCaptureTests: XCTestCase {
     waitForExpectations(timeout: 30, handler: nil)
   }
 
-  // Hauseful patch: forwards captureId to dartAPI.captureStarted on main queue.
-  func testCaptureToFile_reportsCaptureStartedOnMainQueueWhenCaptureIdProvided() {
-    let captureStartedExpectation = expectation(
-      description: "Must invoke dartAPI.captureStarted with the captureId on main queue.")
+  // Hauseful patch: forwards captureId to dartAPI.photoCaptured on main queue.
+  func testCaptureToFile_reportsPhotoCapturedOnMainQueueWhenCaptureIdProvided() {
+    let photoCapturedExpectation = expectation(
+      description: "Must invoke dartAPI.photoCaptured with the captureId on main queue.")
     let captureSessionQueue = DispatchQueue(label: "capture_session_queue")
     captureSessionQueue.setSpecific(
       key: captureSessionQueueSpecificKey, value: captureSessionQueueSpecificValue)
 
     final class SpyCameraEventApi: CameraEventApi {
-      var onCaptureStarted: ((Int64) -> Void)?
-      override func captureStarted(
+      var onPhotoCaptured: ((Int64) -> Void)?
+      override func photoCaptured(
         captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void
       ) {
         XCTAssertTrue(Thread.isMainThread)
-        onCaptureStarted?(captureIdArg)
+        onPhotoCaptured?(captureIdArg)
         completion(.success(()))
       }
     }
 
     let spyDartApi = SpyCameraEventApi(
       binaryMessenger: MockFlutterBinaryMessenger(), messageChannelSuffix: "1")
-    spyDartApi.onCaptureStarted = { id in
+    spyDartApi.onPhotoCaptured = { id in
       XCTAssertEqual(id, 7)
-      captureStartedExpectation.fulfill()
+      photoCapturedExpectation.fulfill()
     }
 
     let cam = createCam(with: captureSessionQueue)
@@ -432,7 +432,7 @@ final class PhotoCaptureTests: XCTestCase {
     mockOutput.capturePhotoWithSettingsStub = { settings, _ in
       let delegate = cam.inProgressSavePhotoDelegates[settings.uniqueID]
       DispatchQueue.global().async {
-        delegate?.handleWillCapturePhoto()
+        delegate?.handleDidCapturePhoto()
         delegate?.completionHandler("/tmp/photo.jpg", nil)
       }
     }

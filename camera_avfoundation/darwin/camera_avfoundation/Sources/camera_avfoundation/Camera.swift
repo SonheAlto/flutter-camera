@@ -60,7 +60,7 @@ protocol Camera: FlutterTexture, AVCaptureVideoDataOutputSampleBufferDelegate,
 
   /// Hauseful patch: captures a photo with `options` applied before it is
   /// written; nil behaves as `captureToFile(completion:)`. When `captureId` is
-  /// provided, reports shutter capture start to Dart via `dartAPI`.
+  /// provided, reports sensor capture completion (`didCapturePhotoFor`) to Dart via `dartAPI`.
   func captureToFile(
     options: PhotoCaptureOptions?,
     captureId: Int64?,

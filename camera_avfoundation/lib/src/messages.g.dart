@@ -1388,9 +1388,9 @@ abstract class CameraEventApi {
   /// handling a specific HostApi call, such as during streaming.
   void error(String message);
 
-  /// Hauseful patch: called when the native camera starts capturing a photo
-  /// requested with [captureId].
-  void captureStarted(int captureId);
+  /// Hauseful patch: called once the native camera finishes capturing a photo
+  /// on the sensor (`didCapturePhotoFor`) for [captureId].
+  void photoCaptured(int captureId);
 
   static void setUp(
     CameraEventApi? api, {
@@ -1450,7 +1450,7 @@ abstract class CameraEventApi {
     }
     {
       final pigeonVar_channel = BasicMessageChannel<Object?>(
-        'dev.flutter.pigeon.camera_avfoundation.CameraEventApi.captureStarted$messageChannelSuffix',
+        'dev.flutter.pigeon.camera_avfoundation.CameraEventApi.photoCaptured$messageChannelSuffix',
         pigeonChannelCodec,
         binaryMessenger: binaryMessenger,
       );
@@ -1461,7 +1461,7 @@ abstract class CameraEventApi {
           final List<Object?> args = message! as List<Object?>;
           final int arg_captureId = args[0]! as int;
           try {
-            api.captureStarted(arg_captureId);
+            api.photoCaptured(arg_captureId);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
