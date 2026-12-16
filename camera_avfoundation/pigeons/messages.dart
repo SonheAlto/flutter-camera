@@ -243,7 +243,8 @@ abstract class CameraApi {
 
   /// Hauseful patch: takes a picture with the given output settings and
   /// metadata, written to disk once, and returns the path to the resulting
-  /// file.
+  /// file. If [captureId] is provided, [CameraEventApi.photoCaptured] is
+  /// emitted with it once the sensor finishes capturing (`didCapturePhotoFor`).
   @async
   String takePictureWithOptions(
     int? maxLongSide,
@@ -251,6 +252,7 @@ abstract class CameraApi {
     int rotationDegrees,
     double? latitude,
     double? longitude,
+    int? captureId,
   );
 
   /// Does any preprocessing necessary before beginning to record video.
@@ -396,4 +398,9 @@ abstract class CameraEventApi {
   /// handling a specific HostApi call, such as during streaming.
   @ObjCSelector('reportError:')
   void error(String message);
+
+  /// Hauseful patch: called once the native camera finishes capturing a photo
+  /// on the sensor (`didCapturePhotoFor`) for [captureId], before post-processing and disk I/O.
+  @ObjCSelector('reportPhotoCaptured:')
+  void photoCaptured(int captureId);
 }

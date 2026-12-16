@@ -262,6 +262,9 @@ abstract class CameraInfo {
 
   /// A LiveData of ZoomState.
   LiveData getZoomState();
+
+  /// Hauseful patch: whether zero-shutter-lag capture is supported by this camera.
+  bool isZslSupported();
 }
 
 /// Direction of lens of a camera.
@@ -598,11 +601,13 @@ enum CameraXFlashMode {
   ),
 )
 abstract class ImageCapture extends UseCase {
-  // Hauseful patch: jpegQuality, the JPEG quality of captured photos.
+  // Hauseful patch: jpegQuality, the JPEG quality of captured photos, and
+  // useZeroShutterLag to request ZSL capture mode when supported.
   ImageCapture(
     int? targetRotation,
     CameraXFlashMode? flashMode,
     int? jpegQuality,
+    bool? useZeroShutterLag,
   );
 
   late final ResolutionSelector? resolutionSelector;

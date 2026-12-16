@@ -7,7 +7,8 @@ import 'dart:math' show Point;
 
 import 'package:async/async.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
-import 'package:flutter/foundation.dart' show Uint8List;
+import 'package:flutter/foundation.dart'
+    show ErrorDescription, FlutterError, FlutterErrorDetails, Uint8List;
 import 'package:flutter/services.dart'
     show DeviceOrientation, PlatformException;
 import 'package:flutter/widgets.dart' show Texture, Widget, visibleForTesting;
@@ -134,6 +135,22 @@ class AndroidCameraCameraX extends CameraPlatform {
   @visibleForTesting
   ImageCapture? imageCapture;
 
+  /// Hauseful patch: tracks the bound [ImageCapture] instance to skip
+  /// redundant [ProcessCameraProvider.isBound] calls before each shot.
+  ImageCapture? _boundImageCapture;
+
+  /// Hauseful patch: tracks the flash mode last applied to
+  /// [_appliedFlashImageCapture] so redundant `setFlashMode` calls are skipped.
+  ImageCapture? _appliedFlashImageCapture;
+  CameraXFlashMode? _appliedImageCaptureFlashMode;
+
+  /// Hauseful patch: retained so [imageCapture] can be rebuilt without ZSL
+  /// if binding with ZSL fails during initialization or video recording.
+  ResolutionSelector? _photoResolutionSelector;
+
+  /// Hauseful patch: whether [imageCapture] was built with ZSL enabled.
+  bool _usingZeroShutterLag = false;
+
   /// The flash mode currently configured for [imageCapture].
   CameraXFlashMode? _currentFlashMode;
 
@@ -204,6 +221,10 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// [lockCaptureOrientation].
   @visibleForTesting
   bool captureOrientationLocked = false;
+
+  /// Hauseful patch: the target rotation set by [lockCaptureOrientation], kept
+  /// so an [imageCapture] rebuilt without ZSL keeps the locked rotation.
+  int? _lockedCaptureRotation;
 
   /// Whether or not the default rotation for [UseCase]s needs to be set
   /// manually because the capture orientation was previously locked.
@@ -413,6 +434,7 @@ class AndroidCameraCameraX extends CameraPlatform {
     // Retrieve a fresh ProcessCameraProvider instance.
     processCameraProvider ??= await ProcessCameraProvider.getInstance();
     unawaited(processCameraProvider!.unbindAll());
+    _clearImageCaptureBindingCache();
 
     // Configure Preview instance.
     preview = Preview(
@@ -425,16 +447,22 @@ class AndroidCameraCameraX extends CameraPlatform {
 
     // Configure ImageCapture instance.
     // Hauseful patch: photos get their own size, bounded by the photo output
-    // settings' longest side, and their JPEG quality.
-    imageCapture = ImageCapture(
-      resolutionSelector: _getPhotoResolutionSelector(
-        mediaSettings?.resolutionPreset,
-        _presetResolutionSelector,
-        _photoOutputSettings.maxLongSide,
-      ),
-      /* use CameraX default target rotation */ targetRotation:
-          await deviceOrientationManager.getDefaultDisplayRotation(),
-      jpegQuality: _photoOutputSettings.jpegQuality,
+    // settings' longest side, their JPEG quality, and opt-in ZSL when supported.
+    _photoResolutionSelector = _getPhotoResolutionSelector(
+      mediaSettings?.resolutionPreset,
+      _presetResolutionSelector,
+      _photoOutputSettings.maxLongSide,
+    );
+    _usingZeroShutterLag =
+        _photoOutputSettings.preferZeroShutterLag &&
+        chosenCameraInfo != null &&
+        await chosenCameraInfo.isZslSupported();
+    final int targetRotation =
+        await deviceOrientationManager.getDefaultDisplayRotation();
+    imageCapture = _buildImageCapture(
+      resolutionSelector: _photoResolutionSelector,
+      targetRotation: targetRotation,
+      useZeroShutterLag: _usingZeroShutterLag,
     );
 
     // Configure VideoCapture and Recorder instances.
@@ -505,10 +533,31 @@ class AndroidCameraCameraX extends CameraPlatform {
     // Bind configured UseCases to ProcessCameraProvider instance & mark Preview
     // instance as bound but not paused. Video capture is bound at first use
     // instead of here.
-    camera = await processCameraProvider!.bindToLifecycle(
-      cameraSelector!,
-      <UseCase>[preview!, imageCapture!, imageAnalysis!],
-    );
+    try {
+      camera = await processCameraProvider!.bindToLifecycle(
+        cameraSelector!,
+        <UseCase>[preview!, imageCapture!, imageAnalysis!],
+      );
+    } on PlatformException {
+      if (!_usingZeroShutterLag) {
+        rethrow;
+      }
+      // Hauseful patch: fall back to MINIMIZE_LATENCY when ZSL cannot be bound
+      // alongside Preview and ImageAnalysis.
+      _usingZeroShutterLag = false;
+      _clearImageCaptureBindingCache();
+      imageCapture = _buildImageCapture(
+        resolutionSelector: _photoResolutionSelector,
+        targetRotation: await _imageCaptureTargetRotation(),
+        useZeroShutterLag: false,
+      );
+      await _syncImageCaptureFlashMode();
+      camera = await processCameraProvider!.bindToLifecycle(
+        cameraSelector!,
+        <UseCase>[preview!, imageCapture!, imageAnalysis!],
+      );
+    }
+    _boundImageCapture = imageCapture;
     await _updateCameraInfoAndLiveCameraState(_flutterSurfaceTextureId);
     previewInitiallyBound = true;
     _previewIsPaused = false;
@@ -544,6 +593,8 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// Releases the resources of the accessed camera with ID [cameraId].
   @override
   Future<void> dispose(int cameraId) async {
+    _clearImageCaptureBindingCache();
+    _usingZeroShutterLag = false;
     await preview?.releaseSurfaceProvider();
     await liveCameraState?.removeObservers();
     await processCameraProvider?.unbindAll();
@@ -608,6 +659,8 @@ class AndroidCameraCameraX extends CameraPlatform {
     final int targetLockedRotation = _getRotationConstantFromDeviceOrientation(
       orientation,
     );
+    // Hauseful patch: kept for an ImageCapture rebuilt while locked.
+    _lockedCaptureRotation = targetLockedRotation;
 
     // Update UseCases to use target device orientation.
     await imageCapture!.setTargetRotation(targetLockedRotation);
@@ -620,6 +673,8 @@ class AndroidCameraCameraX extends CameraPlatform {
   Future<void> unlockCaptureOrientation(int cameraId) async {
     // Flag that default rotation should be set for UseCases as needed.
     captureOrientationLocked = false;
+    // Hauseful patch: no locked rotation to keep any more.
+    _lockedCaptureRotation = null;
   }
 
   /// Sets the exposure point for automatically determining the exposure values for
@@ -1033,10 +1088,14 @@ class AndroidCameraCameraX extends CameraPlatform {
       useCases.add(imageAnalysis!);
     }
     await processCameraProvider?.unbindAll();
+    _clearImageCaptureBindingCache();
     camera = await processCameraProvider?.bindToLifecycle(
       cameraSelector!,
       useCases,
     );
+    if (imageCapture != null && useCases.contains(imageCapture)) {
+      _boundImageCapture = imageCapture;
+    }
 
     // Retrieve info required for correcting the rotation of the camera preview
     sensorOrientationDegrees = description.sensorOrientation.toDouble();
@@ -1088,28 +1147,19 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// Captures an image using the camera with ID [cameraId] and returns the file where it was saved.
   @override
   Future<XFile> takePicture(int cameraId) async {
-    await _bindUseCaseToLifecycle(imageCapture!, cameraId);
-    // Set flash mode.
-    if (_currentFlashMode != null) {
-      await imageCapture!.setFlashMode(_currentFlashMode!);
-    } else if (torchEnabled) {
-      // Ensure any previously set flash modes are unset when torch mode has
-      // been enabled.
-      await imageCapture!.setFlashMode(CameraXFlashMode.off);
-    }
+    // Hauseful patch: reuse cached binding, flash-mode sync, and invalidate
+    // the binding cache if CameraX reports an error after self-unbinding.
+    await _prepareImageCaptureForShot(cameraId);
 
-    // Set target rotation to the current default CameraX rotation if
-    // the capture orientation is not locked.
-    if (!captureOrientationLocked) {
-      await imageCapture!.setTargetRotation(
-        await deviceOrientationManager.getDefaultDisplayRotation(),
+    try {
+      final String picturePath = await imageCapture!.takePicture(
+        systemServicesManager,
       );
+      return XFile(picturePath);
+    } catch (_) {
+      _boundImageCapture = null;
+      rethrow;
     }
-
-    final String picturePath = await imageCapture!.takePicture(
-      systemServicesManager,
-    );
-    return XFile(picturePath);
   }
 
   /// Hauseful patch: sets how photos are produced. Applies to the cameras
@@ -1123,31 +1173,121 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// Hauseful patch: captures an image with [metadata] written into it.
   ///
   /// CameraX writes the location in the same save; the orientation is
-  /// adjusted in the EXIF alone, without re-encoding the image.
+  /// adjusted in the EXIF alone, without re-encoding the image. On Android,
+  /// [onPhotoCaptured] waits for `onImageSaved` to complete rather than firing
+  /// on `onCaptureStarted()`.
   @override
   Future<XFile> takePictureWithMetadata(
     int cameraId,
-    PhotoCaptureMetadata metadata,
-  ) async {
-    await _bindUseCaseToLifecycle(imageCapture!, cameraId);
-    if (_currentFlashMode != null) {
-      await imageCapture!.setFlashMode(_currentFlashMode!);
-    } else if (torchEnabled) {
-      await imageCapture!.setFlashMode(CameraXFlashMode.off);
+    PhotoCaptureMetadata metadata, {
+    void Function()? onPhotoCaptured,
+  }) async {
+    await _prepareImageCaptureForShot(cameraId);
+
+    final String picturePath;
+    try {
+      picturePath = await imageCapture!.takePictureWithMetadata(
+        systemServicesManager,
+        metadata.latitude,
+        metadata.longitude,
+        metadata.rotationDegrees,
+      );
+    } catch (_) {
+      _boundImageCapture = null;
+      rethrow;
     }
+    // Hauseful patch: the photo is saved by now, so an error thrown by the
+    // callback is reported instead of failing the capture.
+    _runPhotoCaptured(onPhotoCaptured);
+    return XFile(picturePath);
+  }
+
+  /// Hauseful patch: runs [onPhotoCaptured], reporting an error it throws to
+  /// [FlutterError.reportError] rather than letting it fail the capture.
+  void _runPhotoCaptured(void Function()? onPhotoCaptured) {
+    if (onPhotoCaptured == null) {
+      return;
+    }
+    try {
+      onPhotoCaptured();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'camera_android_camerax',
+          context: ErrorDescription('while running onPhotoCaptured'),
+        ),
+      );
+    }
+  }
+
+  ImageCapture _buildImageCapture({
+    required ResolutionSelector? resolutionSelector,
+    required int targetRotation,
+    required bool useZeroShutterLag,
+  }) {
+    return ImageCapture(
+      resolutionSelector: resolutionSelector,
+      targetRotation: targetRotation,
+      jpegQuality: _photoOutputSettings.jpegQuality,
+      useZeroShutterLag: useZeroShutterLag,
+    );
+  }
+
+  /// Hauseful patch: the rotation for a rebuilt [imageCapture]: the locked one
+  /// while the capture orientation is locked, else the default display
+  /// rotation.
+  Future<int> _imageCaptureTargetRotation() async {
+    final int? lockedRotation = _lockedCaptureRotation;
+    if (captureOrientationLocked && lockedRotation != null) {
+      return lockedRotation;
+    }
+    return deviceOrientationManager.getDefaultDisplayRotation();
+  }
+
+  Future<void> _prepareImageCaptureForShot(int cameraId) async {
+    await _bindUseCaseToLifecycle(imageCapture!, cameraId);
+    await _syncImageCaptureFlashMode();
+
+    // Set target rotation to the current default CameraX rotation if
+    // the capture orientation is not locked.
     if (!captureOrientationLocked) {
       await imageCapture!.setTargetRotation(
         await deviceOrientationManager.getDefaultDisplayRotation(),
       );
     }
+  }
 
-    final String picturePath = await imageCapture!.takePictureWithMetadata(
-      systemServicesManager,
-      metadata.latitude,
-      metadata.longitude,
-      metadata.rotationDegrees,
-    );
-    return XFile(picturePath);
+  CameraXFlashMode? get _desiredImageCaptureFlashMode {
+    if (_currentFlashMode != null) {
+      return _currentFlashMode;
+    }
+    if (torchEnabled) {
+      return CameraXFlashMode.off;
+    }
+    return null;
+  }
+
+  Future<void> _syncImageCaptureFlashMode() async {
+    final ImageCapture? capture = imageCapture;
+    final CameraXFlashMode? desiredFlashMode = _desiredImageCaptureFlashMode;
+    if (capture == null || desiredFlashMode == null) {
+      return;
+    }
+    if (identical(_appliedFlashImageCapture, capture) &&
+        _appliedImageCaptureFlashMode == desiredFlashMode) {
+      return;
+    }
+    await capture.setFlashMode(desiredFlashMode);
+    _appliedFlashImageCapture = capture;
+    _appliedImageCaptureFlashMode = desiredFlashMode;
+  }
+
+  void _clearImageCaptureBindingCache() {
+    _boundImageCapture = null;
+    _appliedFlashImageCapture = null;
+    _appliedImageCaptureFlashMode = null;
   }
 
   /// Sets the flash mode for the camera with ID [cameraId].
@@ -1180,6 +1320,8 @@ class AndroidCameraCameraX extends CameraPlatform {
       case FlashMode.torch:
         _currentFlashMode = null;
         if (torchEnabled) {
+          // Hauseful patch: keep ImageCapture flash mode synced even on redundant torch calls.
+          await _syncImageCaptureFlashMode();
           // Torch mode enabled already.
           return;
         }
@@ -1187,6 +1329,10 @@ class AndroidCameraCameraX extends CameraPlatform {
         await _enableTorchMode(true);
         torchEnabled = true;
     }
+
+    // Hauseful patch: apply flash mode changes to ImageCapture immediately so
+    // captures skip redundant setFlashMode calls.
+    await _syncImageCaptureFlashMode();
   }
 
   /// Prepare the capture session for video recording.
@@ -1236,7 +1382,41 @@ class AndroidCameraCameraX extends CameraPlatform {
       await _unbindUseCaseFromLifecycle(imageAnalysis!);
     }
 
-    await _bindUseCaseToLifecycle(videoCapture!, options.cameraId);
+    try {
+      await _bindUseCaseToLifecycle(videoCapture!, options.cameraId);
+    } on PlatformException {
+      if (!_usingZeroShutterLag || imageCapture == null) {
+        rethrow;
+      }
+      // Hauseful patch: fall back to MINIMIZE_LATENCY when ZSL cannot be bound
+      // concurrently with VideoCapture.
+      _usingZeroShutterLag = false;
+      final bool wasImageCaptureBound =
+          identical(imageCapture, _boundImageCapture) ||
+          await processCameraProvider!.isBound(imageCapture!);
+      if (wasImageCaptureBound) {
+        await processCameraProvider!.unbind(<UseCase>[imageCapture!]);
+      }
+      _clearImageCaptureBindingCache();
+      imageCapture = _buildImageCapture(
+        resolutionSelector: _photoResolutionSelector,
+        targetRotation: await _imageCaptureTargetRotation(),
+        useZeroShutterLag: false,
+      );
+      await _syncImageCaptureFlashMode();
+      final useCases = <UseCase>[
+        if (wasImageCaptureBound) imageCapture!,
+        videoCapture!,
+      ];
+      camera = await processCameraProvider!.bindToLifecycle(
+        cameraSelector!,
+        useCases,
+      );
+      if (wasImageCaptureBound) {
+        _boundImageCapture = imageCapture;
+      }
+      await _updateCameraInfoAndLiveCameraState(options.cameraId);
+    }
 
     // Set target rotation to default CameraX rotation only if capture
     // orientation not locked.
@@ -1375,10 +1555,18 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// these based on a reference to a cameraId received from calling
   /// [createCamera].
   Future<void> _bindUseCaseToLifecycle(UseCase useCase, int cameraId) async {
-    final bool useCaseIsBound = await processCameraProvider!.isBound(useCase);
     final bool useCaseIsPausedPreview = useCase is Preview && _previewIsPaused;
+    // Hauseful patch: skip the Pigeon isBound check when we know imageCapture
+    // is already bound.
+    if (identical(useCase, _boundImageCapture) || useCaseIsPausedPreview) {
+      return;
+    }
 
-    if (useCaseIsBound || useCaseIsPausedPreview) {
+    final bool useCaseIsBound = await processCameraProvider!.isBound(useCase);
+    if (useCaseIsBound) {
+      if (identical(useCase, imageCapture)) {
+        _boundImageCapture = imageCapture;
+      }
       // Only bind if useCase is not already bound or preview is intentionally
       // paused.
       return;
@@ -1388,6 +1576,9 @@ class AndroidCameraCameraX extends CameraPlatform {
       cameraSelector!,
       <UseCase>[useCase],
     );
+    if (identical(useCase, imageCapture)) {
+      _boundImageCapture = imageCapture;
+    }
 
     await _updateCameraInfoAndLiveCameraState(cameraId);
   }
@@ -1484,10 +1675,16 @@ class AndroidCameraCameraX extends CameraPlatform {
   Future<void> _unbindUseCaseFromLifecycle(UseCase useCase) async {
     final bool useCaseIsBound = await processCameraProvider!.isBound(useCase);
     if (!useCaseIsBound) {
+      if (identical(useCase, _boundImageCapture)) {
+        _boundImageCapture = null;
+      }
       return;
     }
 
     await processCameraProvider!.unbind(<UseCase>[useCase]);
+    if (identical(useCase, _boundImageCapture)) {
+      _boundImageCapture = null;
+    }
   }
 
   // Methods for configuring image streaming:

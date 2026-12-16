@@ -398,4 +398,53 @@ final class PhotoCaptureTests: XCTestCase {
 
     waitForExpectations(timeout: 30, handler: nil)
   }
+
+  // Hauseful patch: forwards captureId to dartAPI.photoCaptured on main queue.
+  func testCaptureToFile_reportsPhotoCapturedOnMainQueueWhenCaptureIdProvided() {
+    let photoCapturedExpectation = expectation(
+      description: "Must invoke dartAPI.photoCaptured with the captureId on main queue.")
+    let captureSessionQueue = DispatchQueue(label: "capture_session_queue")
+    captureSessionQueue.setSpecific(
+      key: captureSessionQueueSpecificKey, value: captureSessionQueueSpecificValue)
+
+    final class SpyCameraEventApi: CameraEventApi {
+      var onPhotoCaptured: ((Int64) -> Void)?
+      override func photoCaptured(
+        captureId captureIdArg: Int64, completion: @escaping (Result<Void, PigeonError>) -> Void
+      ) {
+        XCTAssertTrue(Thread.isMainThread)
+        onPhotoCaptured?(captureIdArg)
+        completion(.success(()))
+      }
+    }
+
+    let spyDartApi = SpyCameraEventApi(
+      binaryMessenger: MockFlutterBinaryMessenger(), messageChannelSuffix: "1")
+    spyDartApi.onPhotoCaptured = { id in
+      XCTAssertEqual(id, 7)
+      photoCapturedExpectation.fulfill()
+    }
+
+    let cam = createCam(with: captureSessionQueue)
+    cam.dartAPI = spyDartApi
+
+    let mockOutput = MockCapturePhotoOutput()
+    mockOutput.capturePhotoWithSettingsStub = { settings, _ in
+      let delegate = cam.inProgressSavePhotoDelegates[settings.uniqueID]
+      DispatchQueue.global().async {
+        delegate?.handleDidCapturePhoto()
+        delegate?.completionHandler("/tmp/photo.jpg", nil)
+      }
+    }
+    cam.capturePhotoOutput = mockOutput
+
+    let completionExpectation = expectation(description: "Capture completes.")
+    captureSessionQueue.async {
+      cam.captureToFile(options: nil, captureId: 7) { _ in
+        completionExpectation.fulfill()
+      }
+    }
+
+    waitForExpectations(timeout: 30, handler: nil)
+  }
 }

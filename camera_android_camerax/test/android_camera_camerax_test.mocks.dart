@@ -528,6 +528,15 @@ class MockCameraInfo extends _i1.Mock implements _i3.CameraInfo {
           as _i5.Future<_i3.LiveData<_i2.ZoomState>>);
 
   @override
+  _i5.Future<bool> isZslSupported() =>
+      (super.noSuchMethod(
+            Invocation.method(#isZslSupported, []),
+            returnValue: _i5.Future<bool>.value(false),
+            returnValueForMissingStub: _i5.Future<bool>.value(false),
+          )
+          as _i5.Future<bool>);
+
+  @override
   _i3.CameraInfo pigeon_copy() =>
       (super.noSuchMethod(
             Invocation.method(#pigeon_copy, []),

@@ -129,6 +129,35 @@ An app that takes hundreds of photos in a row shouldn't have to read each one ba
 - So the Dart tests build against the patched interface, `camera_android_camerax` and `camera_avfoundation` override `camera_platform_interface` with the local path in their `pubspec.yaml`. An app depending on these packages ignores their overrides.
 - Tests the earlier changes had left out of date are updated: the preset count, the `switch`es over `ResolutionPreset` (which no longer compiled), the `max` case (no longer the last preset), and the stabilization modes (`level2` is now mapped).
 
+## 5. Shot-to-shot photo capture optimizations & sensor-captured callback (all three packages)
+
+Reduce per-shot latency on Android and iOS without degrading photo quality, and expose an iOS sensor-captured signal so apps can dismiss the dark capture overlay once exposure completes rather than waiting for post-processing and disk I/O (while keeping a strict in-flight limit in the app).
+
+**API** (`camera_platform_interface`):
+- `PhotoOutputSettings(..., bool preferZeroShutterLag = false)`: adds an opt-in `preferZeroShutterLag` flag (default `false` so CameraX preserves upstream defaults unless the caller explicitly requests ZSL; ignored on iOS).
+- `CameraPlatform.takePictureWithMetadata(cameraId, metadata, {void Function()? onPhotoCaptured})`: adds an optional `onPhotoCaptured` callback invoked at most once — guaranteed once before the returned `Future` completes with success (`didCapturePhotoFor` on iOS, or right before returning if the result arrives ahead of the event channel; after `onImageSaved` completes on Android), and not invoked on error before capture. On iOS it is not invoked once `dispose` has been called; on Android a photo that finishes saving while the camera is being disposed may still invoke it. An error thrown by the callback is reported to `FlutterError.reportError` and does not fail the capture, since the photo is already saved.
+
+**Android** (`camera_android_camerax`):
+- `android_camera_camerax.dart`:
+  - Caches the bound `ImageCapture` instance (`_boundImageCapture`) and clears it on `unbindAll`/`dispose`/unbind or if capture throws, so consecutive shots skip redundant `ProcessCameraProvider.isBound` Pigeon round-trips while still recovering if CameraX self-unbinds.
+  - Applies `imageCapture.setFlashMode` immediately inside `setFlashMode` and tracks `_appliedFlashImageCapture` / `_appliedImageCaptureFlashMode`, skipping redundant `setFlashMode` Pigeon calls before each shot.
+  - Queries `CameraInfo.isZslSupported()` only when `PhotoOutputSettings.preferZeroShutterLag` is `true` and passes `useZeroShutterLag: true` to `ImageCapture` (`CAPTURE_MODE_ZERO_SHUTTER_LAG`), falling back automatically on `PlatformException` to `CAPTURE_MODE_MINIMIZE_LATENCY` (`useZeroShutterLag: false`) if `bindToLifecycle` fails during `initializeCamera` or `startVideoCapturing`. Any other bind error is rethrown without a fallback. The rebuilt `ImageCapture` keeps a rotation locked by `lockCaptureOrientation`.
+  - Waits for `onImageSaved` (the `takePictureWithMetadata` Future completing) before calling `onPhotoCaptured`; it intentionally does not release early on `OnImageSavedCallback.onCaptureStarted()`. An error thrown by the callback is reported to `FlutterError.reportError`, and the saved photo is still returned with its binding kept.
+- `CameraInfoProxyApi.java` & `ImageCaptureProxyApi.java`:
+  - Adds `CameraInfo.isZslSupported()` (opted into `ExperimentalZeroShutterLag`).
+  - Accepts `useZeroShutterLag` in `ImageCaptureProxyApi.pigeon_defaultConstructor` (`CAPTURE_MODE_ZERO_SHUTTER_LAG` vs `CAPTURE_MODE_MINIMIZE_LATENCY`).
+  - Reuses a shared daemon single-thread executor (`CAPTURE_CALLBACK_EXECUTOR`) across captures instead of allocating and shutting down a thread pool on every photo.
+- Pigeon bindings: updated `pigeons/camerax_library.dart`, `camerax_library.g.dart`, and `CameraXLibrary.g.kt` in lockstep.
+
+**iOS** (`camera_avfoundation`):
+- `DefaultCamera.swift` / `CaptureOutput.swift`: under `if #available(iOS 17.0, *)`, enables `capturePhotoOutput.isResponsiveCaptureEnabled` in `start()` and `setDescriptionWhileRecording()` whenever `isResponsiveCaptureSupported` is `true` (preserving photo quality — `photoQualityPrioritization` is never lowered to `.speed` and `isFastCapturePrioritizationEnabled` stays off).
+- `SavePhotoDelegate.swift`, `Camera.swift`, `DefaultCamera.swift`, `CameraPlugin.swift`, `avfoundation_camera.dart`: adds `captureId` to `CameraApi.takePictureWithOptions` and `photoCaptured(captureId)` to `CameraEventApi`. `SavePhotoDelegate.photoOutput(_:didCapturePhotoFor:)` triggers `onPhotoCaptured`, which dispatches `dartAPI?.photoCaptured(captureId:)` on the main queue and invokes `onPhotoCaptured` in `AVFoundationCamera` (after sensor exposure completes, before post-processing and disk I/O), with a post-`await` fallback on success so the callback still runs once even if the host result returns ahead of `CameraEventApi`. `dispose` drops the callbacks of captures still pending, and an error thrown by a callback is reported to `FlutterError.reportError` rather than failing the capture.
+- Pigeon bindings: updated `pigeons/messages.dart`, `lib/src/messages.g.dart`, and `Messages.swift` in lockstep.
+
+**Tests:**
+- Updated `camera_platform_interface_test.dart`, Mockito mocks (`android_camera_camerax_test.mocks.dart`, `avfoundation_camera_test.mocks.dart`), existing `ImageCapture` test overrides (`android_camera_camerax_test.dart`, `preview_rotation_test.dart`), and Swift mocks (`MockCapturePhotoOutput.swift`, `MockCamera.swift`).
+- Added unit tests for `isBound` caching, eager flash sync/dedup (including a redundant torch call), ZSL + bind fallback (in `initializeCamera`, and in `startVideoCapturing` with a locked rotation; a bind error that isn't a `PlatformException` is rethrown), Android `onPhotoCaptured` timing (`onImageSaved`), a throwing `onPhotoCaptured` on both platforms, iOS `photoCaptured` / `didCapturePhotoFor`, a capture still pending at `dispose` on iOS, and responsive capture after switching cameras while recording across Dart (`android_camera_camerax_test.dart`, `avfoundation_camera_test.dart`), Java/Robolectric (`ImageCaptureTest.java`, `CameraInfoTest.java`), and Swift XCTest (`CameraStartTests.swift`, `SavePhotoDelegateTests.swift`, `PhotoCaptureTests.swift`, `CameraPluginDelegatingMethodTests.swift`).
+
 ## What is not changed
 
 - **`camera`**, the package the app imports, is untouched. It picks up these three through `dependency_overrides`.

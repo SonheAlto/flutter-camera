@@ -123,8 +123,9 @@ void main() {
           int? targetRotation,
           CameraXFlashMode? flashMode,
           ResolutionSelector? resolutionSelector,
-          // Hauseful patch: the photo capture options' JPEG quality.
+          // Hauseful patch: the photo capture options' JPEG quality and ZSL flag.
           int? jpegQuality,
+          bool? useZeroShutterLag,
         }) => MockImageCapture();
     PigeonOverrides.recorder_new =
         ({

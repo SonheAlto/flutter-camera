@@ -16,6 +16,7 @@ class PhotoOutputSettings {
   PhotoOutputSettings({
     this.maxLongSide,
     this.jpegQuality = defaultJpegQuality,
+    this.preferZeroShutterLag = false,
   }) {
     if (maxLongSide != null && maxLongSide! <= 0) {
       throw ArgumentError.value(
@@ -42,17 +43,26 @@ class PhotoOutputSettings {
   /// The JPEG quality photos are encoded at, from 1 (lowest) to 100 (highest).
   final int jpegQuality;
 
+  /// Hauseful patch: requests Zero-Shutter-Lag (`CAPTURE_MODE_ZERO_SHUTTER_LAG`)
+  /// on Android CameraX when supported by the camera, falling back to
+  /// `CAPTURE_MODE_MINIMIZE_LATENCY` otherwise.
+  ///
+  /// Defaults to `false` so CameraX preserves upstream defaults unless the
+  /// caller explicitly opts in; ignored on iOS.
+  final bool preferZeroShutterLag;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PhotoOutputSettings &&
           maxLongSide == other.maxLongSide &&
-          jpegQuality == other.jpegQuality;
+          jpegQuality == other.jpegQuality &&
+          preferZeroShutterLag == other.preferZeroShutterLag;
 
   @override
-  int get hashCode => Object.hash(maxLongSide, jpegQuality);
+  int get hashCode => Object.hash(maxLongSide, jpegQuality, preferZeroShutterLag);
 
   @override
   String toString() =>
-      'PhotoOutputSettings{maxLongSide: $maxLongSide, jpegQuality: $jpegQuality}';
+      'PhotoOutputSettings{maxLongSide: $maxLongSide, jpegQuality: $jpegQuality, preferZeroShutterLag: $preferZeroShutterLag}';
 }

@@ -371,10 +371,10 @@ extension CameraPlugin: CameraApi {
     }
   }
 
-  // Hauseful patch: photo capture options.
+  // Hauseful patch: photo capture options and optional captureId for sensor-captured callback.
   func takePictureWithOptions(
     maxLongSide: Int64?, jpegQuality: Int64, rotationDegrees: Int64, latitude: Double?,
-    longitude: Double?, completion: @escaping (Result<String, any Error>) -> Void
+    longitude: Double?, captureId: Int64?, completion: @escaping (Result<String, Error>) -> Void
   ) {
     let options = PhotoCaptureOptions(
       maxLongSide: maxLongSide.map { Int($0) },
@@ -383,7 +383,7 @@ extension CameraPlugin: CameraApi {
       latitude: latitude,
       longitude: longitude)
     captureSessionQueue.async { [weak self] in
-      self?.camera?.captureToFile(options: options, completion: completion)
+      self?.camera?.captureToFile(options: options, captureId: captureId, completion: completion)
     }
   }
 
