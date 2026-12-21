@@ -162,6 +162,14 @@ enum PlatformResolutionPreset {
 
 enum PlatformVideoStabilizationMode { off, standard, cinematic, cinematicExtended }
 
+enum PlatformPhotoCaptureReadiness {
+  sessionNotRunning,
+  ready,
+  notReadyMomentarily,
+  notReadyWaitingForCapture,
+  notReadyWaitingForProcessing,
+}
+
 class PlatformCameraDescription {
   PlatformCameraDescription({
     required this.name,
@@ -621,26 +629,29 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlatformVideoStabilizationMode) {
       buffer.putUint8(138);
       writeValue(buffer, value.index);
-    } else if (value is PlatformCameraDescription) {
+    } else if (value is PlatformPhotoCaptureReadiness) {
       buffer.putUint8(139);
-      writeValue(buffer, value.encode());
-    } else if (value is PlatformCameraState) {
+      writeValue(buffer, value.index);
+    } else if (value is PlatformCameraDescription) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformCameraImageData) {
+    } else if (value is PlatformCameraState) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformCameraImagePlane) {
+    } else if (value is PlatformCameraImageData) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformMediaSettings) {
+    } else if (value is PlatformCameraImagePlane) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformPoint) {
+    } else if (value is PlatformMediaSettings) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is PlatformSize) {
+    } else if (value is PlatformPoint) {
       buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is PlatformSize) {
+      buffer.putUint8(146);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -681,18 +692,21 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : PlatformVideoStabilizationMode.values[value];
       case 139:
-        return PlatformCameraDescription.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlatformPhotoCaptureReadiness.values[value];
       case 140:
-        return PlatformCameraState.decode(readValue(buffer)!);
+        return PlatformCameraDescription.decode(readValue(buffer)!);
       case 141:
-        return PlatformCameraImageData.decode(readValue(buffer)!);
+        return PlatformCameraState.decode(readValue(buffer)!);
       case 142:
-        return PlatformCameraImagePlane.decode(readValue(buffer)!);
+        return PlatformCameraImageData.decode(readValue(buffer)!);
       case 143:
-        return PlatformMediaSettings.decode(readValue(buffer)!);
+        return PlatformCameraImagePlane.decode(readValue(buffer)!);
       case 144:
-        return PlatformPoint.decode(readValue(buffer)!);
+        return PlatformMediaSettings.decode(readValue(buffer)!);
       case 145:
+        return PlatformPoint.decode(readValue(buffer)!);
+      case 146:
         return PlatformSize.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -896,15 +910,16 @@ class CameraApi {
 
   /// Hauseful patch: takes a picture with the given output settings and
   /// metadata, written to disk once, and returns the path to the resulting
-  /// file.
+  /// file. If [captureId] is provided, [CameraEventApi.photoCaptured] is
+  /// emitted with it once the sensor finishes capturing (`didCapturePhotoFor`).
   Future<String> takePictureWithOptions(
     int? maxLongSide,
     int jpegQuality,
     int rotationDegrees,
     double? latitude,
-    double? longitude, [
+    double? longitude,
     int? captureId,
-  ]) async {
+  ) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.camera_avfoundation.CameraApi.takePictureWithOptions$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1389,8 +1404,13 @@ abstract class CameraEventApi {
   void error(String message);
 
   /// Hauseful patch: called once the native camera finishes capturing a photo
-  /// on the sensor (`didCapturePhotoFor`) for [captureId].
+  /// on the sensor (`didCapturePhotoFor`) for [captureId], before post-processing and disk I/O.
   void photoCaptured(int captureId);
+
+  /// Hauseful patch: called when the camera's readiness to start another
+  /// photo changes (`AVCapturePhotoOutputReadinessCoordinator`, iOS 17+), and
+  /// once with the current readiness when tracking starts.
+  void photoCaptureReadinessChanged(PlatformPhotoCaptureReadiness readiness);
 
   static void setUp(
     CameraEventApi? api, {
@@ -1462,6 +1482,32 @@ abstract class CameraEventApi {
           final int arg_captureId = args[0]! as int;
           try {
             api.photoCaptured(arg_captureId);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.camera_avfoundation.CameraEventApi.photoCaptureReadinessChanged$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final PlatformPhotoCaptureReadiness arg_readiness =
+              args[0]! as PlatformPhotoCaptureReadiness;
+          try {
+            api.photoCaptureReadinessChanged(arg_readiness);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

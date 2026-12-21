@@ -4304,6 +4304,7 @@ abstract class PigeonApiImageCapture(
       latitude: Double?,
       longitude: Double?,
       rotationDegrees: Long,
+      captureId: Long?,
       callback: (Result<String>) -> Unit
   )
 
@@ -4416,12 +4417,14 @@ abstract class PigeonApiImageCapture(
             val latitudeArg = args[2] as Double?
             val longitudeArg = args[3] as Double?
             val rotationDegreesArg = args[4] as Long
+            val captureIdArg = args[5] as Long?
             api.takePictureWithMetadata(
                 pigeon_instanceArg,
                 systemServicesManagerArg,
                 latitudeArg,
                 longitudeArg,
-                rotationDegreesArg) { result: Result<String> ->
+                rotationDegreesArg,
+                captureIdArg) { result: Result<String> ->
                   val error = result.exceptionOrNull()
                   if (error != null) {
                     reply.reply(CameraXLibraryPigeonUtils.wrapError(error))
@@ -4493,6 +4496,46 @@ abstract class PigeonApiImageCapture(
         } else {
           callback(Result.failure(CameraXLibraryPigeonUtils.createConnectionError(channelName)))
         }
+      }
+    }
+  }
+
+  /**
+   * Hauseful patch: notifies Dart when CameraX starts capturing the frame for [captureId].
+   */
+  fun onCaptureStarted(
+      pigeon_instanceArg: androidx.camera.core.ImageCapture,
+      captureIdArg: Long,
+      callback: (Result<Unit>) -> Unit
+  ) {
+    if (pigeonRegistrar.ignoreCallsToDart) {
+      callback(
+          Result.failure(
+              CameraXError("ignore-calls-error", "Calls to Dart are being ignored.", "")))
+      return
+    } else if (!pigeonRegistrar.instanceManager.containsInstance(pigeon_instanceArg)) {
+      callback(
+          Result.failure(
+              CameraXError(
+                  "missing-instance-error",
+                  "Callback to `ImageCapture.onCaptureStarted` failed because native instance was not in the instance manager.",
+                  "")))
+      return
+    }
+    val binaryMessenger = pigeonRegistrar.binaryMessenger
+    val codec = pigeonRegistrar.codec
+    val channelName =
+        "dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(pigeon_instanceArg, captureIdArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(CameraXError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(CameraXLibraryPigeonUtils.createConnectionError(channelName)))
       }
     }
   }

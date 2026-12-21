@@ -16,6 +16,7 @@ import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.exifinterface.media.ExifInterface;
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import kotlin.Result;
@@ -31,10 +32,14 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
   static final String TEMPORARY_FILE_NAME = "CAP";
   static final String JPG_FILE_TYPE = ".jpg";
 
-  // Hauseful patch: shared daemon executor reused across captures to avoid
-  // spawning and tearing down a thread pool on every photo.
+  // Hauseful patch: shared daemon threads reused across captures, instead of a
+  // thread pool spawned and torn down on every photo. Not a single thread:
+  // CameraX runs every callback of a capture here, onCaptureStarted included,
+  // and onImageSaved rewrites the EXIF on disk, so with two photos in flight
+  // the second one's onCaptureStarted would wait behind the first one's save.
+  // Idle threads end after a minute.
   private static final ExecutorService CAPTURE_CALLBACK_EXECUTOR =
-      Executors.newSingleThreadExecutor(
+      Executors.newCachedThreadPool(
           runnable -> {
             final Thread thread = new Thread(runnable, "camerax-image-capture");
             thread.setDaemon(true);
@@ -144,6 +149,7 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
       @Nullable Double latitude,
       @Nullable Double longitude,
       long rotationDegrees,
+      @Nullable Long captureId,
       @NonNull Function1<? super Result<String>, Unit> callback) {
     final File outputDir = getPigeonRegistrar().getContext().getCacheDir();
     File temporaryCaptureFile;
@@ -170,6 +176,32 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
     final File file = temporaryCaptureFile;
     final ImageCapture.OnImageSavedCallback onImageSavedCallback =
         new ImageCapture.OnImageSavedCallback() {
+          @Override
+          public void onCaptureStarted() {
+            if (captureId == null) {
+              return;
+            }
+            getPigeonRegistrar()
+                .runOnMainThread(
+                    new ProxyApiRegistrar.FlutterMethodRunnable() {
+                      @Override
+                      public void run() {
+                        ImageCaptureProxyApi.this.onCaptureStarted(
+                            pigeonInstance,
+                            captureId,
+                            ResultCompat.asCompatCallback(
+                                result -> {
+                                  if (result.isFailure()) {
+                                    onFailure(
+                                        "ImageCapture.onCaptureStarted",
+                                        Objects.requireNonNull(result.exceptionOrNull()));
+                                  }
+                                  return null;
+                                }));
+                      }
+                    });
+          }
+
           @Override
           public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
             addRotationToExifOrientation(file, rotationDegrees);

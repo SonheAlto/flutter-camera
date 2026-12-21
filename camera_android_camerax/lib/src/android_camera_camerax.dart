@@ -151,6 +151,23 @@ class AndroidCameraCameraX extends CameraPlatform {
   /// Hauseful patch: whether [imageCapture] was built with ZSL enabled.
   bool _usingZeroShutterLag = false;
 
+  /// Hauseful patch: the camera of each [takePictureWithMetadata] whose
+  /// exposure hasn't started yet, keyed by its capture id. While any is left,
+  /// the camera reports it isn't ready for another photo.
+  final Map<int, int> _photoCapturesAwaitingStart = <int, int>{};
+
+  /// Hauseful patch: the onPhotoCaptured callback of each capture still
+  /// pending, keyed by its capture id.
+  final Map<int, void Function()> _photoCapturedCallbacks =
+      <int, void Function()>{};
+  int _nextCaptureId = 0;
+
+  /// Hauseful patch: the latest photo capture readiness reported for each
+  /// camera, given first to each new [onPhotoCaptureReadinessChanged]
+  /// listener.
+  final Map<int, PhotoCaptureReadiness> _photoCaptureReadiness =
+      <int, PhotoCaptureReadiness>{};
+
   /// The flash mode currently configured for [imageCapture].
   CameraXFlashMode? _currentFlashMode;
 
@@ -588,6 +605,8 @@ class AndroidCameraCameraX extends CameraPlatform {
         focusPointSupported,
       ),
     );
+    // Hauseful patch: nothing is being captured yet.
+    _reportPhotoCaptureReadiness(cameraId, PhotoCaptureReadiness.ready);
   }
 
   /// Releases the resources of the accessed camera with ID [cameraId].
@@ -595,6 +614,10 @@ class AndroidCameraCameraX extends CameraPlatform {
   Future<void> dispose(int cameraId) async {
     _clearImageCaptureBindingCache();
     _usingZeroShutterLag = false;
+    // Hauseful patch: forgets the captures still pending and the readiness.
+    _photoCapturesAwaitingStart.clear();
+    _photoCapturedCallbacks.clear();
+    _photoCaptureReadiness.remove(cameraId);
     await preview?.releaseSurfaceProvider();
     await liveCameraState?.removeObservers();
     await processCameraProvider?.unbindAll();
@@ -641,6 +664,65 @@ class AndroidCameraCameraX extends CameraPlatform {
   @override
   Stream<VideoRecordedEvent> onVideoRecordedEvent(int cameraId) {
     return _cameraEvents(cameraId).whereType<VideoRecordedEvent>();
+  }
+
+  /// Hauseful patch: CameraX has no readiness report, so it is emulated: the
+  /// camera isn't ready while a [takePictureWithMetadata] hasn't started its
+  /// exposure (`onCaptureStarted`), since CameraX starts a picture only after
+  /// the previous one is captured. Starts with the camera's latest readiness,
+  /// so a listener added after [initializeCamera] still learns it.
+  @override
+  Stream<PhotoCaptureReadinessChangedEvent> onPhotoCaptureReadinessChanged(
+    int cameraId,
+  ) {
+    final Stream<PhotoCaptureReadinessChangedEvent> changes = _cameraEvents(
+      cameraId,
+    ).whereType<PhotoCaptureReadinessChangedEvent>();
+    return Stream<PhotoCaptureReadinessChangedEvent>.multi((
+      MultiStreamController<PhotoCaptureReadinessChangedEvent> controller,
+    ) {
+      final PhotoCaptureReadiness? latest = _photoCaptureReadiness[cameraId];
+      if (latest != null) {
+        controller.add(PhotoCaptureReadinessChangedEvent(cameraId, latest));
+      }
+      final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+      subscription = changes.listen(
+        controller.add,
+        onError: controller.addError,
+        onDone: controller.close,
+      );
+      controller.onPause = subscription.pause;
+      controller.onResume = subscription.resume;
+      controller.onCancel = subscription.cancel;
+    });
+  }
+
+  void _reportPhotoCaptureReadiness(
+    int cameraId,
+    PhotoCaptureReadiness readiness,
+  ) {
+    if (_photoCaptureReadiness[cameraId] == readiness) {
+      return;
+    }
+    _photoCaptureReadiness[cameraId] = readiness;
+    cameraEventStreamController.add(
+      PhotoCaptureReadinessChangedEvent(cameraId, readiness),
+    );
+  }
+
+  /// Hauseful patch: the exposure of capture [captureId] started, or it ended
+  /// without one; once none is left waiting, the camera is ready again.
+  void _markPhotoCaptureStarted(int captureId) {
+    final int? cameraId = _photoCapturesAwaitingStart.remove(captureId);
+    if (cameraId != null && _photoCapturesAwaitingStart.isEmpty) {
+      _reportPhotoCaptureReadiness(cameraId, PhotoCaptureReadiness.ready);
+    }
+  }
+
+  /// Hauseful patch: CameraX started exposing the frame of [captureId].
+  void _handleCaptureStarted(int captureId) {
+    _markPhotoCaptureStarted(captureId);
+    _runPhotoCaptured(_photoCapturedCallbacks.remove(captureId));
   }
 
   /// Locks the capture orientation of camera with ID [cameraId].
@@ -1174,31 +1256,51 @@ class AndroidCameraCameraX extends CameraPlatform {
   ///
   /// CameraX writes the location in the same save; the orientation is
   /// adjusted in the EXIF alone, without re-encoding the image. On Android,
-  /// [onPhotoCaptured] waits for `onImageSaved` to complete rather than firing
-  /// on `onCaptureStarted()`.
+  /// [onPhotoCaptured] runs when CameraX starts exposing the frame
+  /// (`onCaptureStarted`), or right before the photo returns if that report
+  /// never came. Until the exposure starts, the camera reports it isn't ready
+  /// for another photo ([onPhotoCaptureReadinessChanged]).
   @override
   Future<XFile> takePictureWithMetadata(
     int cameraId,
     PhotoCaptureMetadata metadata, {
     void Function()? onPhotoCaptured,
   }) async {
-    await _prepareImageCaptureForShot(cameraId);
+    // Hauseful patch: tracks this capture until its exposure starts. Not ready
+    // from the request on, before preparing the shot awaits the platform, so
+    // a caller that checks the readiness right after asking never sees a
+    // stale ready. A dispose meanwhile forgets it, and its failure then finds
+    // nothing to clear.
+    final int captureId = _nextCaptureId++;
+    _photoCapturesAwaitingStart[captureId] = cameraId;
+    if (onPhotoCaptured != null) {
+      _photoCapturedCallbacks[captureId] = onPhotoCaptured;
+    }
+    _reportPhotoCaptureReadiness(
+      cameraId,
+      PhotoCaptureReadiness.notReadyMomentarily,
+    );
 
     final String picturePath;
     try {
+      await _prepareImageCaptureForShot(cameraId);
       picturePath = await imageCapture!.takePictureWithMetadata(
         systemServicesManager,
         metadata.latitude,
         metadata.longitude,
         metadata.rotationDegrees,
+        captureId,
       );
     } catch (_) {
       _boundImageCapture = null;
+      _photoCapturedCallbacks.remove(captureId);
+      _markPhotoCaptureStarted(captureId);
       rethrow;
     }
-    // Hauseful patch: the photo is saved by now, so an error thrown by the
-    // callback is reported instead of failing the capture.
-    _runPhotoCaptured(onPhotoCaptured);
+    // Hauseful patch: runs whatever onCaptureStarted hasn't, if its report
+    // arrives after the result. The photo is saved by now, so an error thrown
+    // by the callback is reported instead of failing the capture.
+    _handleCaptureStarted(captureId);
     return XFile(picturePath);
   }
 
@@ -1227,11 +1329,16 @@ class AndroidCameraCameraX extends CameraPlatform {
     required int targetRotation,
     required bool useZeroShutterLag,
   }) {
+    final weakThis = WeakReference<AndroidCameraCameraX>(this);
     return ImageCapture(
       resolutionSelector: resolutionSelector,
       targetRotation: targetRotation,
       jpegQuality: _photoOutputSettings.jpegQuality,
       useZeroShutterLag: useZeroShutterLag,
+      // Hauseful patch: CameraX started exposing a capture's frame.
+      onCaptureStarted: (_, int captureId) {
+        weakThis.target?._handleCaptureStarted(captureId);
+      },
     );
   }
 

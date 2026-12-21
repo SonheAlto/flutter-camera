@@ -370,6 +370,7 @@ public class ImageCaptureTest {
       Double latitude,
       Double longitude,
       long rotationDegrees,
+      Long captureId,
       SystemServicesManager systemServicesManager,
       Object[] result,
       ArgumentCaptor<ImageCapture.OutputFileOptions> optionsCaptor,
@@ -393,6 +394,7 @@ public class ImageCaptureTest {
           latitude,
           longitude,
           rotationDegrees,
+          captureId,
           ResultCompat.asCompatCallback(
               reply -> {
                 result[0] = reply.isSuccess() ? reply.getOrNull() : reply.exceptionOrNull();
@@ -432,6 +434,7 @@ public class ImageCaptureTest {
             -23.5,
             -46.6,
             -90,
+            null,
             mock(SystemServicesManager.class),
             result,
             optionsCaptor,
@@ -458,6 +461,7 @@ public class ImageCaptureTest {
         null,
         null,
         0,
+        null,
         mock(SystemServicesManager.class),
         new Object[] {null},
         ArgumentCaptor.forClass(ImageCapture.OutputFileOptions.class),
@@ -480,6 +484,7 @@ public class ImageCaptureTest {
         null,
         null,
         0,
+        null,
         mock(SystemServicesManager.class),
         new Object[] {null},
         optionsCaptor,
@@ -506,6 +511,7 @@ public class ImageCaptureTest {
             null,
             null,
             90,
+            null,
             systemServicesManager,
             result,
             ArgumentCaptor.forClass(ImageCapture.OutputFileOptions.class),
@@ -519,6 +525,68 @@ public class ImageCaptureTest {
     assertEquals(exception, result[0]);
     verify(systemServicesManager).onCameraError(anyString());
     org.junit.Assert.assertFalse(((ExecutorService) executorCaptor.getValue()).isShutdown());
+  }
+
+  @Test
+  public void takePictureWithMetadata_onCaptureStartedNotifiesMainThreadWhenCaptureIdPresent()
+      throws IOException {
+    final File outputDir = mock(File.class);
+    final ProxyApiRegistrar registrar = registrarWithCacheDir(outputDir);
+    org.mockito.Mockito.doAnswer(
+            invocation -> {
+              ((Runnable) invocation.getArgument(0)).run();
+              return null;
+            })
+        .when(registrar)
+        .runOnMainThread(any(ProxyApiRegistrar.FlutterMethodRunnable.class));
+    final ImageCaptureProxyApi api = org.mockito.Mockito.spy(new ImageCaptureProxyApi(registrar));
+    org.mockito.Mockito.doNothing().when(api).onCaptureStarted(any(), any(Long.class), any());
+
+    final ImageCapture instance = mock(ImageCapture.class);
+    final ImageCapture.OnImageSavedCallback callback =
+        takePictureWithMetadata(
+            api,
+            instance,
+            createTestJpeg(ExifInterface.ORIENTATION_NORMAL),
+            null,
+            null,
+            0,
+            42L,
+            mock(SystemServicesManager.class),
+            new Object[] {null},
+            ArgumentCaptor.forClass(ImageCapture.OutputFileOptions.class),
+            ArgumentCaptor.forClass(Executor.class),
+            outputDir);
+
+    callback.onCaptureStarted();
+
+    verify(api).onCaptureStarted(org.mockito.Mockito.eq(instance), org.mockito.Mockito.eq(42L), any());
+  }
+
+  @Test
+  public void takePictureWithMetadata_onCaptureStartedSkipsMainThreadWhenCaptureIdIsNull()
+      throws IOException {
+    final File outputDir = mock(File.class);
+    final ProxyApiRegistrar registrar = registrarWithCacheDir(outputDir);
+    final ImageCaptureProxyApi api = new ImageCaptureProxyApi(registrar);
+    final ImageCapture.OnImageSavedCallback callback =
+        takePictureWithMetadata(
+            api,
+            mock(ImageCapture.class),
+            createTestJpeg(ExifInterface.ORIENTATION_NORMAL),
+            null,
+            null,
+            0,
+            null,
+            mock(SystemServicesManager.class),
+            new Object[] {null},
+            ArgumentCaptor.forClass(ImageCapture.OutputFileOptions.class),
+            ArgumentCaptor.forClass(Executor.class),
+            outputDir);
+
+    callback.onCaptureStarted();
+
+    verify(registrar, never()).runOnMainThread(any(ProxyApiRegistrar.FlutterMethodRunnable.class));
   }
 
   @Test
@@ -545,6 +613,7 @@ public class ImageCaptureTest {
           null,
           null,
           0,
+          null,
           ResultCompat.asCompatCallback(
               reply -> {
                 result[0] = reply.exceptionOrNull();

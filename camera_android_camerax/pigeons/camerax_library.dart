@@ -612,6 +612,10 @@ abstract class ImageCapture extends UseCase {
 
   late final ResolutionSelector? resolutionSelector;
 
+  /// Hauseful patch: invoked when native CameraX reports shutter capture start
+  /// (`OnImageSavedCallback.onCaptureStarted`) for a capture started with [captureId].
+  void Function(int captureId)? onCaptureStarted;
+
   /// Set the flash mode.
   void setFlashMode(CameraXFlashMode flashMode);
 
@@ -621,12 +625,15 @@ abstract class ImageCapture extends UseCase {
 
   /// Hauseful patch: captures a new still image with the location written by
   /// CameraX and [rotationDegrees] added to the EXIF orientation it writes.
+  /// If [captureId] is provided, [onCaptureStarted] is invoked with it when
+  /// CameraX starts capturing the frame.
   @async
   String takePictureWithMetadata(
     SystemServicesManager systemServicesManager,
     double? latitude,
     double? longitude,
     int rotationDegrees,
+    int? captureId,
   );
 
   /// Sets the desired rotation of the output image.

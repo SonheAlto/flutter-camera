@@ -59,6 +59,14 @@ class Camera2CameraControlProxyApi extends PigeonApiCamera2CameraControl {
 
           @Override
           public void onFailure(@NonNull Throwable t) {
+            // Hauseful patch: the camera closed, or a newer set of options
+            // replaced these. Answered as done, like CameraControl's own
+            // calls: nothing is lost, and the class name an error code would
+            // carry is renamed when the app is minified.
+            if (t instanceof CameraControl.OperationCanceledException) {
+              ResultCompat.success(null, callback);
+              return;
+            }
             ResultCompat.failure(t, callback);
           }
         },
