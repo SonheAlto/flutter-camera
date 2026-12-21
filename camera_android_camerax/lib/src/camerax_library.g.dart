@@ -121,6 +121,8 @@ class PigeonOverrides {
   /// Overrides [ImageCapture.new].
   static ImageCapture Function({
     ResolutionSelector? resolutionSelector,
+    void Function(ImageCapture pigeon_instance, int captureId)?
+    onCaptureStarted,
     int? targetRotation,
     CameraXFlashMode? flashMode,
     int? jpegQuality,
@@ -5152,6 +5154,8 @@ class ImageCapture extends UseCase {
     BinaryMessenger? pigeon_binaryMessenger,
     PigeonInstanceManager? pigeon_instanceManager,
     ResolutionSelector? resolutionSelector,
+    void Function(ImageCapture pigeon_instance, int captureId)?
+    onCaptureStarted,
     int? targetRotation,
     CameraXFlashMode? flashMode,
     int? jpegQuality,
@@ -5160,6 +5164,7 @@ class ImageCapture extends UseCase {
     if (PigeonOverrides.imageCapture_new != null) {
       return PigeonOverrides.imageCapture_new!(
         resolutionSelector: resolutionSelector,
+        onCaptureStarted: onCaptureStarted,
         targetRotation: targetRotation,
         flashMode: flashMode,
         jpegQuality: jpegQuality,
@@ -5170,6 +5175,7 @@ class ImageCapture extends UseCase {
       pigeon_binaryMessenger: pigeon_binaryMessenger,
       pigeon_instanceManager: pigeon_instanceManager,
       resolutionSelector: resolutionSelector,
+      onCaptureStarted: onCaptureStarted,
       targetRotation: targetRotation,
       flashMode: flashMode,
       jpegQuality: jpegQuality,
@@ -5182,6 +5188,7 @@ class ImageCapture extends UseCase {
     super.pigeon_binaryMessenger,
     super.pigeon_instanceManager,
     this.resolutionSelector,
+    this.onCaptureStarted,
     int? targetRotation,
     CameraXFlashMode? flashMode,
     int? jpegQuality,
@@ -5233,6 +5240,7 @@ class ImageCapture extends UseCase {
     super.pigeon_binaryMessenger,
     super.pigeon_instanceManager,
     this.resolutionSelector,
+    this.onCaptureStarted,
   }) : super.pigeon_detached();
 
   late final _PigeonInternalProxyApiBaseCodec _pigeonVar_codecImageCapture =
@@ -5240,12 +5248,37 @@ class ImageCapture extends UseCase {
 
   final ResolutionSelector? resolutionSelector;
 
+  /// Hauseful patch: invoked when native CameraX reports shutter capture start
+  /// (`OnImageSavedCallback.onCaptureStarted`) for a capture started with [captureId].
+  ///
+  /// For the associated Native object to be automatically garbage collected,
+  /// it is required that the implementation of this `Function` doesn't have a
+  /// strong reference to the encapsulating class instance. When this `Function`
+  /// references a non-local variable, it is strongly recommended to access it
+  /// with a `WeakReference`:
+  ///
+  /// ```dart
+  /// final WeakReference weakMyVariable = WeakReference(myVariable);
+  /// final ImageCapture instance = ImageCapture(
+  ///  onCaptureStarted: (ImageCapture pigeon_instance, ...) {
+  ///    print(weakMyVariable?.target);
+  ///  },
+  /// );
+  /// ```
+  ///
+  /// Alternatively, [PigeonInstanceManager.removeWeakReference] can be used to
+  /// release the associated Native object manually.
+  final void Function(ImageCapture pigeon_instance, int captureId)?
+  onCaptureStarted;
+
   static void pigeon_setUpMessageHandlers({
     bool pigeon_clearHandlers = false,
     BinaryMessenger? pigeon_binaryMessenger,
     PigeonInstanceManager? pigeon_instanceManager,
     ImageCapture Function(ResolutionSelector? resolutionSelector)?
     pigeon_newInstance,
+    void Function(ImageCapture pigeon_instance, int captureId)?
+    onCaptureStarted,
   }) {
     final _PigeonInternalProxyApiBaseCodec pigeonChannelCodec =
         _PigeonInternalProxyApiBaseCodec(
@@ -5285,6 +5318,48 @@ class ImageCapture extends UseCase {
                       ),
                   arg_pigeon_instanceIdentifier!,
                 );
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (pigeon_clearHandlers) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          assert(
+            message != null,
+            'Argument for dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted was null.',
+          );
+          final List<Object?> args = (message as List<Object?>?)!;
+          final ImageCapture? arg_pigeon_instance = (args[0] as ImageCapture?);
+          assert(
+            arg_pigeon_instance != null,
+            'Argument for dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted was null, expected non-null ImageCapture.',
+          );
+          final int? arg_captureId = (args[1] as int?);
+          assert(
+            arg_captureId != null,
+            'Argument for dev.flutter.pigeon.camera_android_camerax.ImageCapture.onCaptureStarted was null, expected non-null int.',
+          );
+          try {
+            (onCaptureStarted ?? arg_pigeon_instance!.onCaptureStarted)?.call(
+              arg_pigeon_instance!,
+              arg_captureId!,
+            );
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
@@ -5365,11 +5440,14 @@ class ImageCapture extends UseCase {
 
   /// Hauseful patch: captures a new still image with the location written by
   /// CameraX and [rotationDegrees] added to the EXIF orientation it writes.
+  /// If [captureId] is provided, [onCaptureStarted] is invoked with it when
+  /// CameraX starts capturing the frame.
   Future<String> takePictureWithMetadata(
     SystemServicesManager systemServicesManager,
     double? latitude,
     double? longitude,
     int rotationDegrees,
+    int? captureId,
   ) async {
     final _PigeonInternalProxyApiBaseCodec pigeonChannelCodec =
         _pigeonVar_codecImageCapture;
@@ -5388,6 +5466,7 @@ class ImageCapture extends UseCase {
         latitude,
         longitude,
         rotationDegrees,
+        captureId,
       ],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
@@ -5444,6 +5523,7 @@ class ImageCapture extends UseCase {
       pigeon_binaryMessenger: pigeon_binaryMessenger,
       pigeon_instanceManager: pigeon_instanceManager,
       resolutionSelector: resolutionSelector,
+      onCaptureStarted: onCaptureStarted,
     );
   }
 }

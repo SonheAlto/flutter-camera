@@ -282,3 +282,25 @@ class VideoRecordedEvent extends CameraEvent {
   @override
   int get hashCode => Object.hash(super.hashCode, file, maxVideoDuration);
 }
+
+/// Hauseful patch: an event fired when the camera's readiness to start
+/// another photo changes.
+class PhotoCaptureReadinessChangedEvent extends CameraEvent {
+  /// Builds a [PhotoCaptureReadinessChangedEvent] for the camera with
+  /// `cameraId`, now in [readiness].
+  const PhotoCaptureReadinessChangedEvent(super.cameraId, this.readiness);
+
+  /// Whether the camera can start another photo right away.
+  final PhotoCaptureReadiness readiness;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      super == other &&
+          other is PhotoCaptureReadinessChangedEvent &&
+          runtimeType == other.runtimeType &&
+          readiness == other.readiness;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, readiness);
+}

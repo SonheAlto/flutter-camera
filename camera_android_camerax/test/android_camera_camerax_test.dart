@@ -201,6 +201,7 @@ void main() {
           ResolutionSelector? resolutionSelector,
           int? jpegQuality,
           bool? useZeroShutterLag,
+          void Function(ImageCapture, int)? onCaptureStarted,
         }) {
           final mockImageCapture = MockImageCapture();
           when(
@@ -636,6 +637,7 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
             bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -1331,6 +1333,7 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
             bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -1831,6 +1834,7 @@ void main() {
             ResolutionSelector? resolutionSelector,
             int? jpegQuality,
             bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -2257,6 +2261,7 @@ void main() {
           ResolutionSelector? resolutionSelector,
           int? jpegQuality,
           bool? useZeroShutterLag,
+          void Function(ImageCapture, int)? onCaptureStarted,
         }) => mockImageCapture;
     PigeonOverrides.recorder_new =
         ({
@@ -2373,15 +2378,26 @@ void main() {
     );
 
     // Start listening to camera events stream to verify the proper CameraInitializedEvent is sent.
-    camera.cameraEventStreamController.stream.listen((CameraEvent event) {
-      expect(event, const TypeMatcher<CameraInitializedEvent>());
-      expect(event, equals(testCameraInitializedEvent));
-    });
+    // Hauseful patch: initializeCamera also reports the photo capture
+    // readiness, checked below.
+    camera.cameraEventStreamController.stream
+        .where(
+          (CameraEvent event) => event is! PhotoCaptureReadinessChangedEvent,
+        )
+        .listen((CameraEvent event) {
+          expect(event, const TypeMatcher<CameraInitializedEvent>());
+          expect(event, equals(testCameraInitializedEvent));
+        });
 
     await camera.initializeCamera(cameraId);
 
     // Check camera instance was received.
     expect(camera.camera, isNotNull);
+    // Hauseful patch: nothing is being captured yet.
+    expect(
+      await camera.onPhotoCaptureReadinessChanged(cameraId).first,
+      PhotoCaptureReadinessChangedEvent(cameraId, PhotoCaptureReadiness.ready),
+    );
   });
 
   test(
@@ -3428,6 +3444,7 @@ void main() {
             int? targetRotation,
             int? jpegQuality,
             bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -3693,6 +3710,7 @@ void main() {
             int? targetRotation,
             int? jpegQuality,
             bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
           }) {
             return mockImageCapture;
           };
@@ -3979,6 +3997,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) {
               capturedJpegQuality = jpegQuality;
               return MockImageCapture();
@@ -4043,6 +4062,7 @@ void main() {
             -23.5,
             -46.6,
             -90,
+            any,
           ),
         ).thenAnswer((_) async => testPicturePath);
 
@@ -4079,13 +4099,14 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         when(
           mockProcessCameraProvider.isBound(mockImageCapture),
         ).thenAnswer((_) async => false);
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
         ).thenAnswer((_) async => '/tmp/cap.jpg');
 
         final int cameraId = await camera.createCamera(
@@ -4118,6 +4139,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         final int cameraId = await camera.createCamera(
@@ -4131,7 +4153,7 @@ void main() {
           mockProcessCameraProvider.isBound(mockImageCapture),
         ).thenAnswer((_) async => true);
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
         ).thenAnswer((_) async => '/tmp/cap.jpg');
 
         await camera.setFlashMode(cameraId, FlashMode.always);
@@ -4160,6 +4182,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         when(
@@ -4168,7 +4191,7 @@ void main() {
 
         var attempts = 0;
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
         ).thenAnswer((_) async {
           attempts++;
           if (attempts == 1) {
@@ -4218,6 +4241,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) {
               requestedZsl = useZeroShutterLag;
               return MockImageCapture();
@@ -4265,6 +4289,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) {
               zslFlags.add(useZeroShutterLag);
               return useZeroShutterLag == true
@@ -4311,31 +4336,61 @@ void main() {
       },
     );
 
-    test(
-      'takePictureWithMetadata waits for onImageSaved before invoking onPhotoCaptured',
-      () async {
-        final camera = AndroidCameraCameraX();
-        setUpCameraCreation(camera);
-        final mockImageCapture = MockImageCapture();
-        PigeonOverrides.imageCapture_new =
-            ({
-              int? targetRotation,
-              CameraXFlashMode? flashMode,
-              ResolutionSelector? resolutionSelector,
-              int? jpegQuality,
-              bool? useZeroShutterLag,
-            }) => mockImageCapture;
+    // Hauseful patch: an ImageCapture whose onCaptureStarted the test fires.
+    ({
+      AndroidCameraCameraX camera,
+      MockImageCapture imageCapture,
+      void Function(int captureId) reportCaptureStarted,
+    })
+    setUpCaptureStartReports() {
+      final camera = AndroidCameraCameraX();
+      setUpCameraCreation(camera);
+      final mockImageCapture = MockImageCapture();
+      void Function(ImageCapture, int)? onCaptureStartedHandler;
+      PigeonOverrides.imageCapture_new =
+          ({
+            int? targetRotation,
+            CameraXFlashMode? flashMode,
+            ResolutionSelector? resolutionSelector,
+            int? jpegQuality,
+            bool? useZeroShutterLag,
+            void Function(ImageCapture, int)? onCaptureStarted,
+          }) {
+            onCaptureStartedHandler = onCaptureStarted;
+            return mockImageCapture;
+          };
+      return (
+        camera: camera,
+        imageCapture: mockImageCapture,
+        reportCaptureStarted: (int captureId) =>
+            onCaptureStartedHandler!(mockImageCapture, captureId),
+      );
+    }
 
+    test(
+      'takePictureWithMetadata invokes onPhotoCaptured and reports ready when the capture starts, before the photo is saved',
+      () async {
+        final (:camera, :imageCapture, :reportCaptureStarted) =
+            setUpCaptureStartReports();
         await camera.createCamera(testCameraDescription, ResolutionPreset.high);
         camera.captureOrientationLocked = true;
         when(
-          camera.processCameraProvider!.isBound(mockImageCapture),
+          camera.processCameraProvider!.isBound(imageCapture),
         ).thenAnswer((_) async => true);
 
         final completer = Completer<String>();
+        int? captureId;
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any),
-        ).thenAnswer((_) => completer.future);
+          imageCapture.takePictureWithMetadata(any, any, any, any, any),
+        ).thenAnswer((Invocation invocation) {
+          captureId = invocation.positionalArguments[4] as int;
+          return completer.future;
+        });
+        final readiness = <PhotoCaptureReadiness>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(1)
+            .listen((event) => readiness.add(event.readiness));
 
         var capturedCount = 0;
         final Future<XFile> future = camera.takePictureWithMetadata(
@@ -4343,14 +4398,193 @@ void main() {
           PhotoCaptureMetadata(),
           onPhotoCaptured: () => capturedCount++,
         );
-
         await pumpEventQueue();
         expect(capturedCount, 0);
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+        ]);
+
+        reportCaptureStarted(captureId!);
+        await pumpEventQueue();
+        expect(capturedCount, 1);
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+          PhotoCaptureReadiness.ready,
+        ]);
 
         completer.complete('/tmp/photo.jpg');
         final XFile file = await future;
+        await subscription.cancel();
         expect(capturedCount, 1);
         expect(file.path, '/tmp/photo.jpg');
+      },
+    );
+
+    test(
+      'takePictureWithMetadata reports not ready as it is called, before preparing the shot, and ready again if preparing fails',
+      () async {
+        final (:camera, :imageCapture, :reportCaptureStarted) =
+            setUpCaptureStartReports();
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        camera.captureOrientationLocked = true;
+        final isBound = Completer<bool>();
+        when(
+          camera.processCameraProvider!.isBound(imageCapture),
+        ).thenAnswer((_) => isBound.future);
+        final readiness = <PhotoCaptureReadiness>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(1)
+            .listen((event) => readiness.add(event.readiness));
+
+        var capturedCount = 0;
+        final Future<XFile> future = camera.takePictureWithMetadata(
+          1,
+          PhotoCaptureMetadata(),
+          onPhotoCaptured: () => capturedCount++,
+        );
+        await pumpEventQueue();
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+        ]);
+        verifyNever(
+          imageCapture.takePictureWithMetadata(any, any, any, any, any),
+        );
+
+        isBound.completeError(PlatformException(code: 'bind'));
+        await expectLater(future, throwsA(isA<PlatformException>()));
+        await pumpEventQueue();
+        await subscription.cancel();
+        expect(capturedCount, 0);
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+          PhotoCaptureReadiness.ready,
+        ]);
+      },
+    );
+
+    test(
+      'takePictureWithMetadata invokes onPhotoCaptured and reports ready on return when no capture start was reported',
+      () async {
+        final (:camera, :imageCapture, reportCaptureStarted: _) =
+            setUpCaptureStartReports();
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        camera.captureOrientationLocked = true;
+        when(
+          camera.processCameraProvider!.isBound(imageCapture),
+        ).thenAnswer((_) async => true);
+        when(
+          imageCapture.takePictureWithMetadata(any, any, any, any, any),
+        ).thenAnswer((_) async => '/tmp/photo.jpg');
+        final readiness = <PhotoCaptureReadiness>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(1)
+            .listen((event) => readiness.add(event.readiness));
+
+        var capturedCount = 0;
+        await camera.takePictureWithMetadata(
+          1,
+          PhotoCaptureMetadata(),
+          onPhotoCaptured: () => capturedCount++,
+        );
+        await pumpEventQueue();
+        await subscription.cancel();
+
+        expect(capturedCount, 1);
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+          PhotoCaptureReadiness.ready,
+        ]);
+      },
+    );
+
+    test(
+      'stays not ready until every pending capture has started',
+      () async {
+        final (:camera, :imageCapture, :reportCaptureStarted) =
+            setUpCaptureStartReports();
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        camera.captureOrientationLocked = true;
+        when(
+          camera.processCameraProvider!.isBound(imageCapture),
+        ).thenAnswer((_) async => true);
+        final captureIds = <int>[];
+        final results = <Completer<String>>[];
+        when(
+          imageCapture.takePictureWithMetadata(any, any, any, any, any),
+        ).thenAnswer((Invocation invocation) {
+          captureIds.add(invocation.positionalArguments[4] as int);
+          final result = Completer<String>();
+          results.add(result);
+          return result.future;
+        });
+        final readiness = <PhotoCaptureReadiness>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(1)
+            .listen((event) => readiness.add(event.readiness));
+
+        final Future<XFile> first = camera.takePictureWithMetadata(
+          1,
+          PhotoCaptureMetadata(),
+        );
+        final Future<XFile> second = camera.takePictureWithMetadata(
+          1,
+          PhotoCaptureMetadata(),
+        );
+        await pumpEventQueue();
+        reportCaptureStarted(captureIds[0]);
+        await pumpEventQueue();
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+        ]);
+
+        reportCaptureStarted(captureIds[1]);
+        await pumpEventQueue();
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+          PhotoCaptureReadiness.ready,
+        ]);
+
+        results[0].complete('/tmp/first.jpg');
+        results[1].complete('/tmp/second.jpg');
+        await first;
+        await second;
+        await subscription.cancel();
+      },
+    );
+
+    test(
+      'gives a late readiness listener the latest readiness, and forgets it on dispose',
+      () async {
+        final (:camera, :imageCapture, reportCaptureStarted: _) =
+            setUpCaptureStartReports();
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        camera.captureOrientationLocked = true;
+        when(
+          camera.processCameraProvider!.isBound(imageCapture),
+        ).thenAnswer((_) async => true);
+        when(
+          imageCapture.takePictureWithMetadata(any, any, any, any, any),
+        ).thenAnswer((_) => Completer<String>().future);
+
+        unawaited(camera.takePictureWithMetadata(1, PhotoCaptureMetadata()));
+        await pumpEventQueue();
+        expect(
+          (await camera.onPhotoCaptureReadinessChanged(1).first).readiness,
+          PhotoCaptureReadiness.notReadyMomentarily,
+        );
+
+        await camera.dispose(1);
+        final afterDispose = <PhotoCaptureReadinessChangedEvent>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(1)
+            .listen(afterDispose.add);
+        await pumpEventQueue();
+        await subscription.cancel();
+        expect(afterDispose, isEmpty);
       },
     );
 
@@ -4367,6 +4601,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         await camera.createCamera(testCameraDescription, ResolutionPreset.high);
@@ -4375,8 +4610,14 @@ void main() {
           camera.processCameraProvider!.isBound(mockImageCapture),
         ).thenAnswer((_) async => true);
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
         ).thenAnswer((_) async => throw Exception('capture failed'));
+
+        final readiness = <PhotoCaptureReadiness>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(1)
+            .listen((event) => readiness.add(event.readiness));
 
         var capturedCount = 0;
         await expectLater(
@@ -4387,7 +4628,14 @@ void main() {
           ),
           throwsException,
         );
+        await pumpEventQueue();
+        await subscription.cancel();
         expect(capturedCount, 0);
+        // Hauseful patch: a capture that fails frees the camera again.
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+          PhotoCaptureReadiness.ready,
+        ]);
       },
     );
 
@@ -4404,6 +4652,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         final int cameraId = await camera.createCamera(
@@ -4415,7 +4664,7 @@ void main() {
           mockProcessCameraProvider.isBound(mockImageCapture),
         ).thenAnswer((_) async => true);
         when(
-          mockImageCapture.takePictureWithMetadata(any, any, any, any),
+          mockImageCapture.takePictureWithMetadata(any, any, any, any, any),
         ).thenAnswer((_) async => '/tmp/photo.jpg');
 
         final reported = <FlutterErrorDetails>[];
@@ -4456,6 +4705,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) => mockImageCapture;
 
         final int cameraId = await camera.createCamera(
@@ -4507,6 +4757,7 @@ void main() {
               ResolutionSelector? resolutionSelector,
               int? jpegQuality,
               bool? useZeroShutterLag,
+              void Function(ImageCapture, int)? onCaptureStarted,
             }) {
               requestedImageCaptures.add((
                 useZeroShutterLag: useZeroShutterLag,
@@ -4633,7 +4884,7 @@ void main() {
 
           // The fallback ImageCapture is known to be bound.
           when(
-            fallbackImageCapture.takePictureWithMetadata(any, any, any, any),
+            fallbackImageCapture.takePictureWithMetadata(any, any, any, any, any),
           ).thenAnswer((_) async => '/tmp/photo.jpg');
           clearInteractions(mockProcessCameraProvider);
           await camera.takePictureWithMetadata(

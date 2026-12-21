@@ -485,6 +485,19 @@ void main() {
       },
     );
 
+    // Hauseful patch: photo capture readiness.
+    test(
+      'Default implementation of onPhotoCaptureReadinessChanged() emits nothing',
+      () async {
+        final cameraPlatform = ExtendsCameraPlatform();
+
+        expect(
+          await cameraPlatform.onPhotoCaptureReadinessChanged(1).toList(),
+          isEmpty,
+        );
+      },
+    );
+
     test(
       'Default implementation of getMaxZoomLevel() should throw unimplemented error',
       () {

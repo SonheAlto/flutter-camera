@@ -1488,14 +1488,16 @@ class MockImageCapture extends _i1.Mock implements _i2.ImageCapture {
     _i2.SystemServicesManager? systemServicesManager,
     double? latitude,
     double? longitude,
-    int? rotationDegrees,
-  ) =>
+    int? rotationDegrees, [
+    int? captureId,
+  ]) =>
       (super.noSuchMethod(
             Invocation.method(#takePictureWithMetadata, [
               systemServicesManager,
               latitude,
               longitude,
               rotationDegrees,
+              captureId,
             ]),
             returnValue: _i5.Future<String>.value(
               _i6.dummyValue<String>(
@@ -1505,6 +1507,7 @@ class MockImageCapture extends _i1.Mock implements _i2.ImageCapture {
                   latitude,
                   longitude,
                   rotationDegrees,
+                  captureId,
                 ]),
               ),
             ),
@@ -1516,6 +1519,7 @@ class MockImageCapture extends _i1.Mock implements _i2.ImageCapture {
                   latitude,
                   longitude,
                   rotationDegrees,
+                  captureId,
                 ]),
               ),
             ),

@@ -6,3 +6,9 @@ pubspec.lock
 .flutter-plugins-dependencies
 **/Pods/
 **/.symlinks/
+**/.gradle/
+**/local.properties
+**/GeneratedPluginRegistrant.java
+**/example/android/gradlew
+**/example/android/gradlew.bat
+**/example/android/gradle/wrapper/gradle-wrapper.jar

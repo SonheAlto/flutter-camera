@@ -13,6 +13,8 @@ export 'image_format_group.dart';
 export 'media_settings.dart';
 // Hauseful patch: photo capture options.
 export 'photo_capture_metadata.dart';
+// Hauseful patch: photo capture readiness.
+export 'photo_capture_readiness.dart';
 export 'photo_output_settings.dart';
 export 'resolution_preset.dart';
 export 'video_capture_options.dart';

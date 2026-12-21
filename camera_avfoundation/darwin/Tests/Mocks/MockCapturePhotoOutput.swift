@@ -33,3 +33,14 @@ final class MockCapturePhotoOutput: NSObject, CapturePhotoOutput {
     return connectionWithMediaTypeStub?(mediaType)
   }
 }
+
+// Hauseful patch: kept next to the photo output it tracks, so the example's test target needs no
+// new file.
+/// Mock implementation of `PhotoCaptureReadinessTracker` that records the requests it is told of.
+final class MockPhotoCaptureReadinessTracker: PhotoCaptureReadinessTracker {
+  private(set) var trackedSettingsIDs: [Int64] = []
+
+  func startTrackingCaptureRequest(using settings: AVCapturePhotoSettings) {
+    trackedSettingsIDs.append(settings.uniqueID)
+  }
+}

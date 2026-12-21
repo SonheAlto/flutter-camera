@@ -124,4 +124,43 @@ public class Camera2CameraControlTest {
       assertTrue(isFailure[0]);
     }
   }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  public void addCaptureRequestOptions_respondsAsDoneWhenTheCameraCancelsIt() {
+    final PigeonApiCamera2CameraControl api =
+        new TestProxyApiRegistrar().getPigeonApiCamera2CameraControl();
+
+    final Camera2CameraControl instance = mock(Camera2CameraControl.class);
+    final androidx.camera.camera2.interop.CaptureRequestOptions bundle =
+        mock(CaptureRequestOptions.class);
+
+    final ListenableFuture<Void> addCaptureRequestOptionsFuture = mock(ListenableFuture.class);
+    when(instance.addCaptureRequestOptions(bundle)).thenReturn(addCaptureRequestOptionsFuture);
+
+    try (MockedStatic<Futures> mockedFutures = Mockito.mockStatic(Futures.class)) {
+      final ArgumentCaptor<FutureCallback<Void>> futureCallbackCaptor =
+          ArgumentCaptor.forClass(FutureCallback.class);
+
+      final boolean[] isSuccess = {false};
+      api.addCaptureRequestOptions(
+          instance,
+          bundle,
+          ResultCompat.asCompatCallback(
+              reply -> {
+                isSuccess[0] = reply.isSuccess();
+                return null;
+              }));
+
+      mockedFutures.verify(
+          () ->
+              Futures.addCallback(
+                  eq(addCaptureRequestOptionsFuture), futureCallbackCaptor.capture(), any()));
+
+      futureCallbackCaptor
+          .getValue()
+          .onFailure(new CameraControl.OperationCanceledException("Camera is not active."));
+      assertTrue(isSuccess[0]);
+    }
+  }
 }
