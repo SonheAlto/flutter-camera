@@ -4421,6 +4421,49 @@ void main() {
     );
 
     test(
+      'takePictureWithMetadata reports not ready as it is called, before preparing the shot, and ready again if preparing fails',
+      () async {
+        final (:camera, :imageCapture, :reportCaptureStarted) =
+            setUpCaptureStartReports();
+        await camera.createCamera(testCameraDescription, ResolutionPreset.high);
+        camera.captureOrientationLocked = true;
+        final isBound = Completer<bool>();
+        when(
+          camera.processCameraProvider!.isBound(imageCapture),
+        ).thenAnswer((_) => isBound.future);
+        final readiness = <PhotoCaptureReadiness>[];
+        final StreamSubscription<PhotoCaptureReadinessChangedEvent>
+        subscription = camera
+            .onPhotoCaptureReadinessChanged(1)
+            .listen((event) => readiness.add(event.readiness));
+
+        var capturedCount = 0;
+        final Future<XFile> future = camera.takePictureWithMetadata(
+          1,
+          PhotoCaptureMetadata(),
+          onPhotoCaptured: () => capturedCount++,
+        );
+        await pumpEventQueue();
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+        ]);
+        verifyNever(
+          imageCapture.takePictureWithMetadata(any, any, any, any, any),
+        );
+
+        isBound.completeError(PlatformException(code: 'bind'));
+        await expectLater(future, throwsA(isA<PlatformException>()));
+        await pumpEventQueue();
+        await subscription.cancel();
+        expect(capturedCount, 0);
+        expect(readiness, <PhotoCaptureReadiness>[
+          PhotoCaptureReadiness.notReadyMomentarily,
+          PhotoCaptureReadiness.ready,
+        ]);
+      },
+    );
+
+    test(
       'takePictureWithMetadata invokes onPhotoCaptured and reports ready on return when no capture start was reported',
       () async {
         final (:camera, :imageCapture, reportCaptureStarted: _) =

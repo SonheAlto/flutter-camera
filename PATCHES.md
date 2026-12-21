@@ -30,6 +30,7 @@ git diff upstream main -- camera_platform_interface camera_android_camerax camer
 6. **Photo capture options:** a photo can come out of the camera already final, with a largest side, a JPEG quality, an orientation and a GPS position, written to disk once.
 7. **Photo capture readiness on iOS 17+:** an app can tell when the camera can start another photo right away (section 6).
 8. **Photo capture readiness on Android, emulated:** the same signal from CameraX's capture start, which also runs `onPhotoCaptured` earlier (section 7).
+9. **A cancelled Camera2 options change is answered as done on Android** (section 8), like `CameraControl`'s own calls.
 
 Nothing else is changed: focus, zoom, flash and every other behavior are the official code. `takePicture` works as before, except that on Android it shares the photo output settings of change 6 (see there).
 
@@ -148,7 +149,7 @@ Reduce per-shot latency on Android and iOS without degrading photo quality, and 
 - `CameraInfoProxyApi.java` & `ImageCaptureProxyApi.java`:
   - Adds `CameraInfo.isZslSupported()` (opted into `ExperimentalZeroShutterLag`).
   - Accepts `useZeroShutterLag` in `ImageCaptureProxyApi.pigeon_defaultConstructor` (`CAPTURE_MODE_ZERO_SHUTTER_LAG` vs `CAPTURE_MODE_MINIMIZE_LATENCY`).
-  - Reuses a shared daemon single-thread executor (`CAPTURE_CALLBACK_EXECUTOR`) across captures instead of allocating and shutting down a thread pool on every photo.
+  - Reuses shared daemon threads (`CAPTURE_CALLBACK_EXECUTOR`, a cached pool whose idle threads end after a minute) across captures instead of allocating and shutting down a thread pool on every photo. Not a single thread: CameraX runs every callback of a capture there, `onCaptureStarted` included, and `onImageSaved` rewrites the EXIF on disk, so a single thread would hold the next photo's `onCaptureStarted` behind the previous photo's save.
 - Pigeon bindings: updated `pigeons/camerax_library.dart`, `camerax_library.g.dart`, and `CameraXLibrary.g.kt` in lockstep.
 
 **iOS** (`camera_avfoundation`):
@@ -186,7 +187,7 @@ CameraX takes queued pictures "sequentially starting after the previous picture 
 
 - **Native** (`ImageCaptureProxyApi.java`, `pigeons/camerax_library.dart`, regenerated `camerax_library.g.dart` / `CameraXLibrary.g.kt`): `takePictureWithMetadata` takes a `captureId`, and `OnImageSavedCallback.onCaptureStarted()` reports it to Dart on the main thread through the new `ImageCapture.onCaptureStarted` callback. This brings back the plumbing an earlier revision of section 5 had and then removed. The Dart file is regenerated with the package's Pigeon (26.1.7) and `dart format`. The Kotlin file keeps that earlier generated code, since no `ktfmt` was at hand; compared with fresh Pigeon output, ignoring comments, imports and whitespace, it differs only in a construct that was already in the committed file.
 - **Dart** (`android_camera_camerax.dart`):
-  - each `takePictureWithMetadata` stays "awaiting start" until its `onCaptureStarted`, or until it returns or fails without one;
+  - each `takePictureWithMetadata` stays "awaiting start" until its `onCaptureStarted`, or until it returns or fails without one. It starts awaiting, and the camera reports not ready, as it is called, before the shot is prepared (binding, flash and rotation each await the platform), so a caller that checks the readiness right after asking never sees a stale `ready`. A `dispose` meanwhile forgets it;
   - while any is awaiting, the camera reports `notReadyMomentarily`, and `ready` once none is;
   - `initializeCamera` reports `ready`;
   - the latest readiness is given first to each new `onPhotoCaptureReadinessChanged` listener, and `dispose` forgets it with the pending captures;
@@ -195,6 +196,12 @@ CameraX takes queued pictures "sequentially starting after the previous picture 
 - **Tests:**
   - Dart (`android_camera_camerax_test.dart`): `onPhotoCaptured` and `ready` at capture start, before the save; the fallback on return; not ready until every pending capture has started; ready again after a failure; a late listener and `dispose`; `ready` after `initializeCamera`.
   - Java (`ImageCaptureTest.java`): `onCaptureStarted` is forwarded with its `captureId`, and nothing is forwarded without one.
+
+## 8. A cancelled Camera2 options change (`camera_android_camerax`)
+
+`Camera2CameraControl.addCaptureRequestOptions`, which sets the video stabilization mode, fails with `CameraControl.OperationCanceledException` when the camera closes or a newer set of options replaces it. The official code turned it into an error whose code is the exception's class name, which R8 renames in a minified app, so an app couldn't tell it apart from a real failure.
+
+- `Camera2CameraControlProxyApi.java` answers it as done, as `CameraControlProxyApi.java` already does for zoom, focus and exposure: nothing is lost, and the camera applies the current options when it starts again.
 
 ## What is not changed
 

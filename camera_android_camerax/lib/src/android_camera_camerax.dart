@@ -1266,9 +1266,11 @@ class AndroidCameraCameraX extends CameraPlatform {
     PhotoCaptureMetadata metadata, {
     void Function()? onPhotoCaptured,
   }) async {
-    await _prepareImageCaptureForShot(cameraId);
-
-    // Hauseful patch: tracks this capture until its exposure starts.
+    // Hauseful patch: tracks this capture until its exposure starts. Not ready
+    // from the request on, before preparing the shot awaits the platform, so
+    // a caller that checks the readiness right after asking never sees a
+    // stale ready. A dispose meanwhile forgets it, and its failure then finds
+    // nothing to clear.
     final int captureId = _nextCaptureId++;
     _photoCapturesAwaitingStart[captureId] = cameraId;
     if (onPhotoCaptured != null) {
@@ -1281,6 +1283,7 @@ class AndroidCameraCameraX extends CameraPlatform {
 
     final String picturePath;
     try {
+      await _prepareImageCaptureForShot(cameraId);
       picturePath = await imageCapture!.takePictureWithMetadata(
         systemServicesManager,
         metadata.latitude,

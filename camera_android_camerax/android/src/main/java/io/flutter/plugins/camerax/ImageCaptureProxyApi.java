@@ -32,10 +32,14 @@ class ImageCaptureProxyApi extends PigeonApiImageCapture {
   static final String TEMPORARY_FILE_NAME = "CAP";
   static final String JPG_FILE_TYPE = ".jpg";
 
-  // Hauseful patch: shared daemon executor reused across captures to avoid
-  // spawning and tearing down a thread pool on every photo.
+  // Hauseful patch: shared daemon threads reused across captures, instead of a
+  // thread pool spawned and torn down on every photo. Not a single thread:
+  // CameraX runs every callback of a capture here, onCaptureStarted included,
+  // and onImageSaved rewrites the EXIF on disk, so with two photos in flight
+  // the second one's onCaptureStarted would wait behind the first one's save.
+  // Idle threads end after a minute.
   private static final ExecutorService CAPTURE_CALLBACK_EXECUTOR =
-      Executors.newSingleThreadExecutor(
+      Executors.newCachedThreadPool(
           runnable -> {
             final Thread thread = new Thread(runnable, "camerax-image-capture");
             thread.setDaemon(true);
