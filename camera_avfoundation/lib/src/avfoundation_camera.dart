@@ -56,6 +56,12 @@ class AVFoundationCamera extends CameraPlatform {
   @visibleForTesting
   final Map<int, HostCameraMessageHandler> hostCameraHandlers = <int, HostCameraMessageHandler>{};
 
+  /// Hauseful patch: per-capture callbacks keyed by `captureId` for native
+  /// `photoCaptured` events.
+  final Map<int, ({int cameraId, void Function() callback})>
+  _photoCapturedCallbacks = <int, ({int cameraId, void Function() callback})>{};
+  int _nextCaptureId = 0;
+
   // The stream to receive frames from the native code.
   StreamSubscription<dynamic>? _platformImageStreamSubscription;
 
@@ -112,7 +118,7 @@ class AVFoundationCamera extends CameraPlatform {
   }) async {
     hostCameraHandlers.putIfAbsent(
       cameraId,
-      () => HostCameraMessageHandler(cameraId, cameraEventStreamController),
+      () => _createHostCameraMessageHandler(cameraId),
     );
 
     final completer = Completer<void>();
@@ -134,6 +140,10 @@ class AVFoundationCamera extends CameraPlatform {
 
   @override
   Future<void> dispose(int cameraId) async {
+    _photoCapturedCallbacks.removeWhere(
+      (_, ({int cameraId, void Function() callback}) entry) =>
+          entry.cameraId == cameraId,
+    );
     final HostCameraMessageHandler? handler = hostCameraHandlers.remove(cameraId);
     handler?.dispose();
 
@@ -201,16 +211,78 @@ class AVFoundationCamera extends CameraPlatform {
   @override
   Future<XFile> takePictureWithMetadata(
     int cameraId,
-    PhotoCaptureMetadata metadata,
-  ) async {
-    final String path = await _hostApi.takePictureWithOptions(
-      _photoOutputSettings.maxLongSide,
-      _photoOutputSettings.jpegQuality,
-      metadata.rotationDegrees,
-      metadata.latitude,
-      metadata.longitude,
+    PhotoCaptureMetadata metadata, {
+    void Function()? onPhotoCaptured,
+  }) async {
+    int? captureId;
+    if (onPhotoCaptured != null) {
+      hostCameraHandlers.putIfAbsent(
+        cameraId,
+        () => _createHostCameraMessageHandler(cameraId),
+      );
+      captureId = _nextCaptureId++;
+      _photoCapturedCallbacks[captureId] = (
+        cameraId: cameraId,
+        callback: onPhotoCaptured,
+      );
+    }
+
+    try {
+      final String path = await _hostApi.takePictureWithOptions(
+        _photoOutputSettings.maxLongSide,
+        _photoOutputSettings.jpegQuality,
+        metadata.rotationDegrees,
+        metadata.latitude,
+        metadata.longitude,
+        captureId,
+      );
+      // Hauseful patch: guarantee onPhotoCaptured runs once before success even
+      // if the result returns ahead of the separate CameraEventApi channel.
+      if (captureId != null) {
+        _runPhotoCaptured(captureId);
+      }
+      return XFile(path);
+    } finally {
+      if (captureId != null) {
+        _photoCapturedCallbacks.remove(captureId);
+      }
+    }
+  }
+
+  // Hauseful patch: routes native photoCaptured events to their capture.
+  HostCameraMessageHandler _createHostCameraMessageHandler(int cameraId) {
+    final weakThis = WeakReference<AVFoundationCamera>(this);
+    return HostCameraMessageHandler(
+      cameraId,
+      cameraEventStreamController,
+      onPhotoCaptured: (int captureId) {
+        weakThis.target?._runPhotoCaptured(captureId);
+      },
     );
-    return XFile(path);
+  }
+
+  /// Hauseful patch: runs the pending onPhotoCaptured callback of [captureId]
+  /// at most once, reporting an error it throws to [FlutterError.reportError]
+  /// rather than letting it fail the capture.
+  void _runPhotoCaptured(int captureId) {
+    final void Function()? callback = _photoCapturedCallbacks
+        .remove(captureId)
+        ?.callback;
+    if (callback == null) {
+      return;
+    }
+    try {
+      callback();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'camera_avfoundation',
+          context: ErrorDescription('while running onPhotoCaptured'),
+        ),
+      );
+    }
   }
 
   @override
@@ -648,7 +720,11 @@ class HostDeviceMessageHandler implements CameraGlobalEventApi {
 class HostCameraMessageHandler implements CameraEventApi {
   /// Creates a new handler that listens for events from camera [cameraId], and
   /// broadcasts them to [streamController].
-  HostCameraMessageHandler(this.cameraId, this.streamController) {
+  HostCameraMessageHandler(
+    this.cameraId,
+    this.streamController, {
+    void Function(int captureId)? onPhotoCaptured,
+  }) : _onPhotoCaptured = onPhotoCaptured {
     CameraEventApi.setUp(this, messageChannelSuffix: cameraId.toString());
   }
 
@@ -663,6 +739,13 @@ class HostCameraMessageHandler implements CameraEventApi {
   /// The controller used to broadcast camera events coming from the
   /// host platform.
   final StreamController<CameraEvent> streamController;
+
+  final void Function(int captureId)? _onPhotoCaptured;
+
+  @override
+  void photoCaptured(int captureId) {
+    _onPhotoCaptured?.call(captureId);
+  }
 
   @override
   void error(String message) {

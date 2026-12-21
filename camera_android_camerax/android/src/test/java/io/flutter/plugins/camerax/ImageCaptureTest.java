@@ -50,11 +50,23 @@ public class ImageCaptureTest {
     final long targetResolution = Surface.ROTATION_0;
     final ImageCapture imageCapture =
         api.pigeon_defaultConstructor(
-            mockResolutionSelector, targetResolution, CameraXFlashMode.OFF, null);
+            mockResolutionSelector, targetResolution, CameraXFlashMode.OFF, null, null);
 
     assertEquals(imageCapture.getResolutionSelector(), mockResolutionSelector);
     assertEquals(imageCapture.getTargetRotation(), Surface.ROTATION_0);
     assertEquals(imageCapture.getFlashMode(), ImageCapture.FLASH_MODE_OFF);
+    assertEquals(imageCapture.getCaptureMode(), ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY);
+  }
+
+  @Test
+  @androidx.annotation.OptIn(markerClass = androidx.camera.core.ExperimentalZeroShutterLag.class)
+  public void pigeon_defaultConstructor_usesZeroShutterLagWhenRequested() {
+    final PigeonApiImageCapture api = new TestProxyApiRegistrar().getPigeonApiImageCapture();
+
+    final ImageCapture imageCapture =
+        api.pigeon_defaultConstructor(null, (long) Surface.ROTATION_0, CameraXFlashMode.OFF, 90L, true);
+
+    assertEquals(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG, imageCapture.getCaptureMode());
   }
 
   @Test
@@ -294,7 +306,7 @@ public class ImageCaptureTest {
   public void pigeon_defaultConstructor_setsJpegQualityWhenGiven() {
     final PigeonApiImageCapture api = new TestProxyApiRegistrar().getPigeonApiImageCapture();
 
-    final ImageCapture imageCapture = api.pigeon_defaultConstructor(null, null, null, 80L);
+    final ImageCapture imageCapture = api.pigeon_defaultConstructor(null, null, null, 80L, null);
 
     assertEquals(80, imageCapture.getJpegQuality());
   }
@@ -401,7 +413,7 @@ public class ImageCaptureTest {
   }
 
   @Test
-  public void takePictureWithMetadata_writesLocationAndRotationAndShutsDownItsExecutor()
+  public void takePictureWithMetadata_writesLocationAndRotationAndReusesExecutor()
       throws IOException {
     final File outputDir = mock(File.class);
     final ImageCaptureProxyApi api = new ImageCaptureProxyApi(registrarWithCacheDir(outputDir));
@@ -410,7 +422,7 @@ public class ImageCaptureTest {
     final Object[] result = {null};
     final ArgumentCaptor<ImageCapture.OutputFileOptions> optionsCaptor =
         ArgumentCaptor.forClass(ImageCapture.OutputFileOptions.class);
-    final ArgumentCaptor<Executor> executorCaptor = ArgumentCaptor.forClass(Executor.class);
+    final ArgumentCaptor<Executor> firstExecutorCaptor = ArgumentCaptor.forClass(Executor.class);
 
     final ImageCapture.OnImageSavedCallback callback =
         takePictureWithMetadata(
@@ -423,19 +435,35 @@ public class ImageCaptureTest {
             mock(SystemServicesManager.class),
             result,
             optionsCaptor,
-            executorCaptor,
+            firstExecutorCaptor,
             outputDir);
 
     final Location location = optionsCaptor.getValue().getMetadata().getLocation();
     assertEquals(-23.5, location.getLatitude(), 0);
     assertEquals(-46.6, location.getLongitude(), 0);
-    final ExecutorService executor = (ExecutorService) executorCaptor.getValue();
+    final ExecutorService executor = (ExecutorService) firstExecutorCaptor.getValue();
 
     callback.onImageSaved(mock(ImageCapture.OutputFileResults.class));
 
     assertEquals(captureFile.getAbsolutePath(), result[0]);
     assertEquals(ExifInterface.ORIENTATION_NORMAL, readExifOrientation(captureFile));
-    assertTrue(executor.isShutdown());
+    org.junit.Assert.assertFalse(executor.isShutdown());
+
+    final ImageCapture secondInstance = mock(ImageCapture.class);
+    final ArgumentCaptor<Executor> secondExecutorCaptor = ArgumentCaptor.forClass(Executor.class);
+    takePictureWithMetadata(
+        api,
+        secondInstance,
+        createTestJpeg(ExifInterface.ORIENTATION_NORMAL),
+        null,
+        null,
+        0,
+        mock(SystemServicesManager.class),
+        new Object[] {null},
+        ArgumentCaptor.forClass(ImageCapture.OutputFileOptions.class),
+        secondExecutorCaptor,
+        outputDir);
+    org.junit.Assert.assertSame(executor, secondExecutorCaptor.getValue());
   }
 
   @Test
@@ -462,7 +490,8 @@ public class ImageCaptureTest {
   }
 
   @Test
-  public void takePictureWithMetadata_reportsErrorsAndShutsDownItsExecutor() throws IOException {
+  public void takePictureWithMetadata_reportsErrorsAndKeepsSharedExecutorRunning()
+      throws IOException {
     final File outputDir = mock(File.class);
     final ImageCaptureProxyApi api = new ImageCaptureProxyApi(registrarWithCacheDir(outputDir));
     final SystemServicesManager systemServicesManager = mock(SystemServicesManager.class);
@@ -489,7 +518,7 @@ public class ImageCaptureTest {
 
     assertEquals(exception, result[0]);
     verify(systemServicesManager).onCameraError(anyString());
-    assertTrue(((ExecutorService) executorCaptor.getValue()).isShutdown());
+    org.junit.Assert.assertFalse(((ExecutorService) executorCaptor.getValue()).isShutdown());
   }
 
   @Test

@@ -147,8 +147,9 @@ class MockCameraApi extends _i1.Mock implements _i2.CameraApi {
     int? jpegQuality,
     int? rotationDegrees,
     double? latitude,
-    double? longitude,
-  ) =>
+    double? longitude, [
+    int? captureId,
+  ]) =>
       (super.noSuchMethod(
             Invocation.method(#takePictureWithOptions, [
               maxLongSide,
@@ -156,6 +157,7 @@ class MockCameraApi extends _i1.Mock implements _i2.CameraApi {
               rotationDegrees,
               latitude,
               longitude,
+              captureId,
             ]),
             returnValue: _i4.Future<String>.value(
               _i3.dummyValue<String>(
@@ -166,6 +168,7 @@ class MockCameraApi extends _i1.Mock implements _i2.CameraApi {
                   rotationDegrees,
                   latitude,
                   longitude,
+                  captureId,
                 ]),
               ),
             ),
@@ -178,6 +181,7 @@ class MockCameraApi extends _i1.Mock implements _i2.CameraApi {
                   rotationDegrees,
                   latitude,
                   longitude,
+                  captureId,
                 ]),
               ),
             ),

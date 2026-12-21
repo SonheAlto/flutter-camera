@@ -475,8 +475,11 @@ void main() {
         final cameraPlatform = ExtendsCameraPlatform();
 
         expect(
-          () =>
-              cameraPlatform.takePictureWithMetadata(1, PhotoCaptureMetadata()),
+          () => cameraPlatform.takePictureWithMetadata(
+            1,
+            PhotoCaptureMetadata(),
+            onPhotoCaptured: () {},
+          ),
           throwsUnimplementedError,
         );
       },

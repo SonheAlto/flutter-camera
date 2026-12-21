@@ -161,10 +161,21 @@ abstract class CameraPlatform extends PlatformInterface {
   ///
   /// The photo follows the [setPhotoOutputSettings] in effect, is always a
   /// JPEG, and is written to disk once, already final.
+  ///
+  /// Hauseful patch: optional [onPhotoCaptured] callback invoked at most once:
+  /// guaranteed to run once before the returned [Future] completes with success
+  /// (when `didCapturePhotoFor` fires on iOS — or right before returning if the
+  /// result arrives ahead of the event channel — and after `onImageSaved`
+  /// completes on Android). It is not invoked if capture fails before sensor
+  /// capture finishes. On iOS it is not invoked once [dispose] has been
+  /// called; on Android a photo that finishes saving while the camera is
+  /// being disposed may still invoke it. An error thrown by [onPhotoCaptured]
+  /// is reported to `FlutterError.reportError` and does not fail the capture.
   Future<XFile> takePictureWithMetadata(
     int cameraId,
-    PhotoCaptureMetadata metadata,
-  ) {
+    PhotoCaptureMetadata metadata, {
+    void Function()? onPhotoCaptured,
+  }) {
     throw UnimplementedError('takePictureWithMetadata() is not implemented.');
   }
 
